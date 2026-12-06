@@ -1,0 +1,1788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slice Timing Visualizer</title>
+<style>
+:root{
+  --surface:#ffffff;--bg-neutral:#f3f3f1;--text-primary:#1a1a1a;--text-secondary:#666666;
+  --text-danger:#a32d2d;--border:rgba(11,11,11,0.10);--border-strong:rgba(11,11,11,0.25);
+  --radius:8px;--font-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{--surface:#191919;--bg-neutral:#262624;--text-primary:#efefef;--text-secondary:#9c9c9c;
+  --text-danger:#f09595;--border:rgba(255,255,255,0.10);--border-strong:rgba(255,255,255,0.25);}
+}
+body{margin:0;padding:24px;background:var(--surface);color:var(--text-primary);font-family:var(--font-sans);}
+.wrap{max-width:680px;margin:0 auto;}
+button{font:inherit;font-size:14px;color:var(--text-primary);background:transparent;border:0.5px solid var(--border-strong);
+  border-radius:var(--radius);padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}
+button:hover{background:var(--bg-neutral);}
+button:active{transform:scale(0.98);}
+button:disabled{opacity:0.5;cursor:default;}
+input[type=number]{font:inherit;font-size:14px;color:var(--text-primary);background:var(--surface);
+  border:0.5px solid var(--border-strong);border-radius:var(--radius);padding:6px 8px;}
+textarea{color:var(--text-primary);background:var(--surface);border:0.5px solid var(--border-strong);border-radius:var(--radius);padding:8px;}
+#times{width:100%;min-height:70px;font-family:var(--font-mono);font-size:12px;box-sizing:border-box;}
+#times.dragover{outline:2px dashed #257de0;outline-offset:2px;background:var(--bg-neutral);}
+.about{position:relative;}
+.about button{width:28px;height:28px;padding:0;justify-content:center;border-radius:50%;font-weight:500;}
+#aboutTip{display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:10;white-space:nowrap;text-align:right;
+  font-size:12px;line-height:1.5;color:var(--text-secondary);background:var(--bg-neutral);border:0.5px solid var(--border-strong);
+  border-radius:var(--radius);padding:8px 10px;}
+.about:hover #aboutTip,.about button:focus + #aboutTip{display:block;}
+.card{background:var(--bg-neutral);border-radius:var(--radius);padding:5px 10px;}
+.lab{font-size:12px;color:var(--text-secondary);}
+#msg:empty{display:none;}
+.val{font-weight:500;font-variant-numeric:tabular-nums;}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div style="display:flex;align-items:center;justify-content:space-between;width:650px;max-width:100%;margin:0 0 16px;">
+<h1 style="font-size:22px;font-weight:500;margin:0;"><span id="title">Slice Timing Visualizer</span><span id="dtype" style="color:var(--text-secondary);font-weight:400;"></span></h1>
+<div class="about">
+<button type="button" aria-label="About this tool" aria-describedby="aboutTip">?</button>
+<div id="aboutTip" role="tooltip">By Salvatore (Sam) Torrisi<br>and, let's be honest, Claude.<br>salvatore.torrisi@ucsf.edu<br>Last update: <span id="lastUpdate">December 2026</span><br><br>Slice pattern detection<br>ported from AFNI</div>
+</div>
+</div>
+<div style="margin:0 0 12px;width:650px;max-width:100%;">
+<label for="times" class="lab" style="display:block;margin-bottom:4px;">Slice times in seconds. Separate times with spaces, commas, new lines, or drop a dcm2niix .json file into this box</label>
+<textarea id="times" spellcheck="false">0 0.465 0.9325 1.4 1.865 0.3325 0.8 1.265 1.7325 0.2 0.665 1.1325 1.6 0.065 0.5325 1 1.465 1.9325 0.4 0.865 1.3325 1.8 0.265 0.7325 1.2 1.665 0.1325 0.6 1.065 1.5325 0 0.465 0.9325 1.4 1.865 0.3325 0.8 1.265 1.7325 0.2 0.665 1.1325 1.6 0.065 0.5325 1 1.465 1.9325 0.4 0.865 1.3325 1.8 0.265 0.7325 1.2 1.665 0.1325 0.6 1.065 1.5325 0 0.465 0.9325 1.4 1.865 0.3325 0.8 1.265 1.7325 0.2 0.665 1.1325 1.6 0.065 0.5325 1 1.465 1.9325 0.4 0.865 1.3325 1.8 0.265 0.7325 1.2 1.665 0.1325 0.6 1.065 1.5325</textarea>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px;">
+<label class="lab" for="tr">TR (s)</label><input id="tr" type="number" value="2.0" step="0.1" min="0.1" style="width:56px;">
+<button id="apply">✓ Apply list</button>
+<button id="pick">Load .json</button><input type="file" id="file" accept=".json,.txt,.1D,application/json,text/plain" style="display:none;">
+<span style="display:flex;align-items:center;gap:6px;">
+<select id="sdir" style="font:inherit;font-size:14px;color:var(--text-primary);background:var(--surface);border:0.5px solid var(--border-strong);border-radius:var(--radius);padding:5px 8px;">
+<option value="0">Foot → head</option>
+<option value="1">Head → foot</option>
+</select>
+<label class="lab" for="sdir" style="white-space:nowrap;">Slice direction (slice 0 → last)</label>
+</span>
+<span id="msg" style="flex-basis:100%;font-size:13px;color:var(--text-secondary);"></span>
+</div>
+</div>
+
+<div style="margin:0 0 12px;"><label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;"><input type="checkbox" id="trail"> Color by time since last acquired (i.e. spin history)</label>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 12px;">
+<button id="play" style="min-width:90px;">❚❚ Pause</button>
+<button id="step">▶❚ Step</button>
+<button id="reset">↺ Reset</button>
+<button id="gif">⤓ Export GIF</button>
+<button id="graph2d">⤓ Export 2D graph</button>
+</div>
+
+<div style="display:flex;align-items:center;gap:12px;margin:0 0 12px;width:650px;max-width:100%;">
+<label for="spd" class="lab" style="font-size:13px;white-space:nowrap;">Speed</label>
+<input type="range" id="spd" min="0" max="100" step="1" value="35" style="flex:1;">
+<span id="spdOut" style="font-size:13px;font-weight:500;min-width:170px;text-align:right;"></span>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;">
+<div style="position:relative;width:460px;max-width:100%;height:440px;"><canvas id="cv" role="img" aria-label="Square field of view divided into horizontal slices; slices light up as they are acquired." style="width:100%;height:100%;display:block;"></canvas></div>
+<div style="display:flex;flex-direction:column;gap:8px;width:180px;padding-top:10px;height:440px;padding-bottom:25px;box-sizing:border-box;">
+<div class="card"><div class="lab">Time within TR</div><div id="clk" class="val" style="font-size:19px;">0.000 s</div></div>
+<div class="card"><div class="lab">Time slot</div><div id="slot" class="val" style="font-size:16px;">0</div></div>
+<div class="card"><div class="lab">Slices being acquired</div><div id="act" class="val" style="font-size:16px;">–</div></div>
+<div class="card"><div class="lab">Volume (TR) number</div><div id="vol" class="val" style="font-size:19px;">1</div></div>
+<div style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-secondary);">
+<div id="legendRecency" style="display:flex;flex-direction:column;gap:6px;">
+<span style="display:flex;align-items:center;gap:6px;"><span style="width:14px;height:10px;border-radius:2px;background:#ffffff;border:1px solid #888;box-sizing:border-box;"></span>Being acquired now</span>
+<div>
+<div style="margin:2px 0 3px;">Time since last acquired</div>
+<div id="gradBar" style="height:10px;border-radius:2px;"></div>
+<div style="display:flex;justify-content:space-between;margin-top:2px;font-variant-numeric:tabular-nums;"><span>0 s</span><span id="gradMax">2 s</span></div>
+</div>
+</div>
+<div id="legendClassic" style="display:none;flex-direction:column;gap:6px;">
+<span style="display:flex;align-items:center;gap:6px;"><span style="width:14px;height:10px;border-radius:2px;background:#ffffff;border:1px solid #888;box-sizing:border-box;"></span>Being acquired now</span>
+<span style="display:flex;align-items:center;gap:6px;"><span id="doneSwatch" style="width:14px;height:10px;border-radius:2px;background:#185FA5;"></span>Already acquired this TR</span>
+</div>
+</div>
+<div id="stats" style="margin-top:auto;text-align:right;font-size:12px;line-height:1.45;color:var(--text-secondary);font-variant-numeric:tabular-nums;"></div>
+</div>
+</div>
+
+<div id="gifOut" style="margin-top:12px;font-size:13px;color:var(--text-secondary);"></div>
+</div>
+
+<script>
+/*
+ * ===== gifenc 1.0.3 (embedded, unminified build) =====
+ * GIF encoder by Matt DesLauriers - https://github.com/mattdesl/gifenc
+ * Embedded here so this page works fully offline.
+ *
+ * The MIT License (MIT)
+ * Copyright (c) 2017 Matt DesLauriers
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+ * OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+window.gifenc = (function () {
+  var exports = {};
+
+  var __defProp = Object.defineProperty;
+  var __markAsModule = (target) => __defProp(target, "__esModule", {value: true});
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, {get: all[name], enumerable: true});
+  };
+
+  // src/index.js
+  __markAsModule(exports);
+  __export(exports, {
+    GIFEncoder: () => GIFEncoder,
+    applyPalette: () => applyPalette,
+    default: () => src_default,
+    nearestColor: () => nearestColor,
+    nearestColorIndex: () => nearestColorIndex,
+    nearestColorIndexWithDistance: () => nearestColorIndexWithDistance,
+    prequantize: () => prequantize,
+    quantize: () => quantize,
+    snapColorsToPalette: () => snapColorsToPalette
+  });
+
+  // src/constants.js
+  var constants_default = {
+    signature: "GIF",
+    version: "89a",
+    trailer: 59,
+    extensionIntroducer: 33,
+    applicationExtensionLabel: 255,
+    graphicControlExtensionLabel: 249,
+    imageSeparator: 44,
+    signatureSize: 3,
+    versionSize: 3,
+    globalColorTableFlagMask: 128,
+    colorResolutionMask: 112,
+    sortFlagMask: 8,
+    globalColorTableSizeMask: 7,
+    applicationIdentifierSize: 8,
+    applicationAuthCodeSize: 3,
+    disposalMethodMask: 28,
+    userInputFlagMask: 2,
+    transparentColorFlagMask: 1,
+    localColorTableFlagMask: 128,
+    interlaceFlagMask: 64,
+    idSortFlagMask: 32,
+    localColorTableSizeMask: 7
+  };
+
+  // src/stream.js
+  function createStream(initialCapacity = 256) {
+    let cursor = 0;
+    let contents = new Uint8Array(initialCapacity);
+    return {
+      get buffer() {
+        return contents.buffer;
+      },
+      reset() {
+        cursor = 0;
+      },
+      bytesView() {
+        return contents.subarray(0, cursor);
+      },
+      bytes() {
+        return contents.slice(0, cursor);
+      },
+      writeByte(byte) {
+        expand(cursor + 1);
+        contents[cursor] = byte;
+        cursor++;
+      },
+      writeBytes(data, offset = 0, byteLength = data.length) {
+        expand(cursor + byteLength);
+        for (let i = 0; i < byteLength; i++) {
+          contents[cursor++] = data[i + offset];
+        }
+      },
+      writeBytesView(data, offset = 0, byteLength = data.byteLength) {
+        expand(cursor + byteLength);
+        contents.set(data.subarray(offset, offset + byteLength), cursor);
+        cursor += byteLength;
+      }
+    };
+    function expand(newCapacity) {
+      var prevCapacity = contents.length;
+      if (prevCapacity >= newCapacity)
+        return;
+      var CAPACITY_DOUBLING_MAX = 1024 * 1024;
+      newCapacity = Math.max(newCapacity, prevCapacity * (prevCapacity < CAPACITY_DOUBLING_MAX ? 2 : 1.125) >>> 0);
+      if (prevCapacity != 0)
+        newCapacity = Math.max(newCapacity, 256);
+      const oldContents = contents;
+      contents = new Uint8Array(newCapacity);
+      if (cursor > 0)
+        contents.set(oldContents.subarray(0, cursor), 0);
+    }
+  }
+
+  // src/lzwEncode.js
+  var BITS = 12;
+  var DEFAULT_HSIZE = 5003;
+  var MASKS = [
+    0,
+    1,
+    3,
+    7,
+    15,
+    31,
+    63,
+    127,
+    255,
+    511,
+    1023,
+    2047,
+    4095,
+    8191,
+    16383,
+    32767,
+    65535
+  ];
+  function lzwEncode(width, height, pixels, colorDepth, outStream = createStream(512), accum = new Uint8Array(256), htab = new Int32Array(DEFAULT_HSIZE), codetab = new Int32Array(DEFAULT_HSIZE)) {
+    const hsize = htab.length;
+    const initCodeSize = Math.max(2, colorDepth);
+    accum.fill(0);
+    codetab.fill(0);
+    htab.fill(-1);
+    let cur_accum = 0;
+    let cur_bits = 0;
+    const init_bits = initCodeSize + 1;
+    const g_init_bits = init_bits;
+    let clear_flg = false;
+    let n_bits = g_init_bits;
+    let maxcode = (1 << n_bits) - 1;
+    const ClearCode = 1 << init_bits - 1;
+    const EOFCode = ClearCode + 1;
+    let free_ent = ClearCode + 2;
+    let a_count = 0;
+    let ent = pixels[0];
+    let hshift = 0;
+    for (let fcode = hsize; fcode < 65536; fcode *= 2) {
+      ++hshift;
+    }
+    hshift = 8 - hshift;
+    outStream.writeByte(initCodeSize);
+    output(ClearCode);
+    const length = pixels.length;
+    for (let idx = 1; idx < length; idx++) {
+      next_block: {
+        const c = pixels[idx];
+        const fcode = (c << BITS) + ent;
+        let i = c << hshift ^ ent;
+        if (htab[i] === fcode) {
+          ent = codetab[i];
+          break next_block;
+        }
+        const disp = i === 0 ? 1 : hsize - i;
+        while (htab[i] >= 0) {
+          i -= disp;
+          if (i < 0)
+            i += hsize;
+          if (htab[i] === fcode) {
+            ent = codetab[i];
+            break next_block;
+          }
+        }
+        output(ent);
+        ent = c;
+        if (free_ent < 1 << BITS) {
+          codetab[i] = free_ent++;
+          htab[i] = fcode;
+        } else {
+          htab.fill(-1);
+          free_ent = ClearCode + 2;
+          clear_flg = true;
+          output(ClearCode);
+        }
+      }
+    }
+    output(ent);
+    output(EOFCode);
+    outStream.writeByte(0);
+    return outStream.bytesView();
+    function output(code) {
+      cur_accum &= MASKS[cur_bits];
+      if (cur_bits > 0)
+        cur_accum |= code << cur_bits;
+      else
+        cur_accum = code;
+      cur_bits += n_bits;
+      while (cur_bits >= 8) {
+        accum[a_count++] = cur_accum & 255;
+        if (a_count >= 254) {
+          outStream.writeByte(a_count);
+          outStream.writeBytesView(accum, 0, a_count);
+          a_count = 0;
+        }
+        cur_accum >>= 8;
+        cur_bits -= 8;
+      }
+      if (free_ent > maxcode || clear_flg) {
+        if (clear_flg) {
+          n_bits = g_init_bits;
+          maxcode = (1 << n_bits) - 1;
+          clear_flg = false;
+        } else {
+          ++n_bits;
+          maxcode = n_bits === BITS ? 1 << n_bits : (1 << n_bits) - 1;
+        }
+      }
+      if (code == EOFCode) {
+        while (cur_bits > 0) {
+          accum[a_count++] = cur_accum & 255;
+          if (a_count >= 254) {
+            outStream.writeByte(a_count);
+            outStream.writeBytesView(accum, 0, a_count);
+            a_count = 0;
+          }
+          cur_accum >>= 8;
+          cur_bits -= 8;
+        }
+        if (a_count > 0) {
+          outStream.writeByte(a_count);
+          outStream.writeBytesView(accum, 0, a_count);
+          a_count = 0;
+        }
+      }
+    }
+  }
+  var lzwEncode_default = lzwEncode;
+
+  // src/rgb-packing.js
+  function rgb888_to_rgb565(r, g, b) {
+    return r << 8 & 63488 | g << 2 & 992 | b >> 3;
+  }
+  function rgba8888_to_rgba4444(r, g, b, a) {
+    return r >> 4 | g & 240 | (b & 240) << 4 | (a & 240) << 8;
+  }
+  function rgb888_to_rgb444(r, g, b) {
+    return r >> 4 << 8 | g & 240 | b >> 4;
+  }
+
+  // src/pnnquant2.js
+  function clamp(value, min, max) {
+    return value < min ? min : value > max ? max : value;
+  }
+  function sqr(value) {
+    return value * value;
+  }
+  function find_nn(bins, idx, hasAlpha) {
+    var nn = 0;
+    var err = 1e100;
+    const bin1 = bins[idx];
+    const n1 = bin1.cnt;
+    const wa = bin1.ac;
+    const wr = bin1.rc;
+    const wg = bin1.gc;
+    const wb = bin1.bc;
+    for (var i = bin1.fw; i != 0; i = bins[i].fw) {
+      const bin = bins[i];
+      const n2 = bin.cnt;
+      const nerr2 = n1 * n2 / (n1 + n2);
+      if (nerr2 >= err)
+        continue;
+      var nerr = 0;
+      if (hasAlpha) {
+        nerr += nerr2 * sqr(bin.ac - wa);
+        if (nerr >= err)
+          continue;
+      }
+      nerr += nerr2 * sqr(bin.rc - wr);
+      if (nerr >= err)
+        continue;
+      nerr += nerr2 * sqr(bin.gc - wg);
+      if (nerr >= err)
+        continue;
+      nerr += nerr2 * sqr(bin.bc - wb);
+      if (nerr >= err)
+        continue;
+      err = nerr;
+      nn = i;
+    }
+    bin1.err = err;
+    bin1.nn = nn;
+  }
+  function create_bin() {
+    return {
+      ac: 0,
+      rc: 0,
+      gc: 0,
+      bc: 0,
+      cnt: 0,
+      nn: 0,
+      fw: 0,
+      bk: 0,
+      tm: 0,
+      mtm: 0,
+      err: 0
+    };
+  }
+  function create_bin_list(data, format) {
+    const bincount = format === "rgb444" ? 4096 : 65536;
+    const bins = new Array(bincount);
+    const size = data.length;
+    if (format === "rgba4444") {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const a = color >> 24 & 255;
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgba8888_to_rgba4444(r, g, b, a);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r;
+        bin.gc += g;
+        bin.bc += b;
+        bin.ac += a;
+        bin.cnt++;
+      }
+    } else if (format === "rgb444") {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgb888_to_rgb444(r, g, b);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r;
+        bin.gc += g;
+        bin.bc += b;
+        bin.cnt++;
+      }
+    } else {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgb888_to_rgb565(r, g, b);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r;
+        bin.gc += g;
+        bin.bc += b;
+        bin.cnt++;
+      }
+    }
+    return bins;
+  }
+  function quantize(rgba, maxColors, opts = {}) {
+    const {
+      format = "rgb565",
+      clearAlpha = true,
+      clearAlphaColor = 0,
+      clearAlphaThreshold = 0,
+      oneBitAlpha = false
+    } = opts;
+    if (!rgba || !rgba.buffer) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    if (!(rgba instanceof Uint8Array) && !(rgba instanceof Uint8ClampedArray)) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    const data = new Uint32Array(rgba.buffer);
+    let useSqrt = opts.useSqrt !== false;
+    const hasAlpha = format === "rgba4444";
+    const bins = create_bin_list(data, format);
+    const bincount = bins.length;
+    const bincountMinusOne = bincount - 1;
+    const heap = new Uint32Array(bincount + 1);
+    var maxbins = 0;
+    for (var i = 0; i < bincount; ++i) {
+      const bin = bins[i];
+      if (bin != null) {
+        var d = 1 / bin.cnt;
+        if (hasAlpha)
+          bin.ac *= d;
+        bin.rc *= d;
+        bin.gc *= d;
+        bin.bc *= d;
+        bins[maxbins++] = bin;
+      }
+    }
+    if (sqr(maxColors) / maxbins < 0.022) {
+      useSqrt = false;
+    }
+    var i = 0;
+    for (; i < maxbins - 1; ++i) {
+      bins[i].fw = i + 1;
+      bins[i + 1].bk = i;
+      if (useSqrt)
+        bins[i].cnt = Math.sqrt(bins[i].cnt);
+    }
+    if (useSqrt)
+      bins[i].cnt = Math.sqrt(bins[i].cnt);
+    var h, l, l2;
+    for (i = 0; i < maxbins; ++i) {
+      find_nn(bins, i, false);
+      var err = bins[i].err;
+      for (l = ++heap[0]; l > 1; l = l2) {
+        l2 = l >> 1;
+        if (bins[h = heap[l2]].err <= err)
+          break;
+        heap[l] = h;
+      }
+      heap[l] = i;
+    }
+    var extbins = maxbins - maxColors;
+    for (i = 0; i < extbins; ) {
+      var tb;
+      for (; ; ) {
+        var b1 = heap[1];
+        tb = bins[b1];
+        if (tb.tm >= tb.mtm && bins[tb.nn].mtm <= tb.tm)
+          break;
+        if (tb.mtm == bincountMinusOne)
+          b1 = heap[1] = heap[heap[0]--];
+        else {
+          find_nn(bins, b1, false);
+          tb.tm = i;
+        }
+        var err = bins[b1].err;
+        for (l = 1; (l2 = l + l) <= heap[0]; l = l2) {
+          if (l2 < heap[0] && bins[heap[l2]].err > bins[heap[l2 + 1]].err)
+            l2++;
+          if (err <= bins[h = heap[l2]].err)
+            break;
+          heap[l] = h;
+        }
+        heap[l] = b1;
+      }
+      var nb = bins[tb.nn];
+      var n1 = tb.cnt;
+      var n2 = nb.cnt;
+      var d = 1 / (n1 + n2);
+      if (hasAlpha)
+        tb.ac = d * (n1 * tb.ac + n2 * nb.ac);
+      tb.rc = d * (n1 * tb.rc + n2 * nb.rc);
+      tb.gc = d * (n1 * tb.gc + n2 * nb.gc);
+      tb.bc = d * (n1 * tb.bc + n2 * nb.bc);
+      tb.cnt += nb.cnt;
+      tb.mtm = ++i;
+      bins[nb.bk].fw = nb.fw;
+      bins[nb.fw].bk = nb.bk;
+      nb.mtm = bincountMinusOne;
+    }
+    let palette = [];
+    var k = 0;
+    for (i = 0; ; ++k) {
+      let r = clamp(Math.round(bins[i].rc), 0, 255);
+      let g = clamp(Math.round(bins[i].gc), 0, 255);
+      let b = clamp(Math.round(bins[i].bc), 0, 255);
+      let a = 255;
+      if (hasAlpha) {
+        a = clamp(Math.round(bins[i].ac), 0, 255);
+        if (oneBitAlpha) {
+          const threshold = typeof oneBitAlpha === "number" ? oneBitAlpha : 127;
+          a = a <= threshold ? 0 : 255;
+        }
+        if (clearAlpha && a <= clearAlphaThreshold) {
+          r = g = b = clearAlphaColor;
+          a = 0;
+        }
+      }
+      const color = hasAlpha ? [r, g, b, a] : [r, g, b];
+      const exists = existsInPalette(palette, color);
+      if (!exists)
+        palette.push(color);
+      if ((i = bins[i].fw) == 0)
+        break;
+    }
+    return palette;
+  }
+  function existsInPalette(palette, color) {
+    for (let i = 0; i < palette.length; i++) {
+      const p = palette[i];
+      let matchesRGB = p[0] === color[0] && p[1] === color[1] && p[2] === color[2];
+      let matchesAlpha = p.length >= 4 && color.length >= 4 ? p[3] === color[3] : true;
+      if (matchesRGB && matchesAlpha)
+        return true;
+    }
+    return false;
+  }
+
+  // src/color.js
+  function euclideanDistanceSquared(a, b) {
+    var sum = 0;
+    var n;
+    for (n = 0; n < a.length; n++) {
+      const dx = a[n] - b[n];
+      sum += dx * dx;
+    }
+    return sum;
+  }
+
+  // src/palettize.js
+  function roundStep(byte, step) {
+    return step > 1 ? Math.round(byte / step) * step : byte;
+  }
+  function prequantize(rgba, {roundRGB = 5, roundAlpha = 10, oneBitAlpha = null} = {}) {
+    const data = new Uint32Array(rgba.buffer);
+    for (let i = 0; i < data.length; i++) {
+      const color = data[i];
+      let a = color >> 24 & 255;
+      let b = color >> 16 & 255;
+      let g = color >> 8 & 255;
+      let r = color & 255;
+      a = roundStep(a, roundAlpha);
+      if (oneBitAlpha) {
+        const threshold = typeof oneBitAlpha === "number" ? oneBitAlpha : 127;
+        a = a <= threshold ? 0 : 255;
+      }
+      r = roundStep(r, roundRGB);
+      g = roundStep(g, roundRGB);
+      b = roundStep(b, roundRGB);
+      data[i] = a << 24 | b << 16 | g << 8 | r << 0;
+    }
+  }
+  function applyPalette(rgba, palette, format = "rgb565") {
+    if (!rgba || !rgba.buffer) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    if (!(rgba instanceof Uint8Array) && !(rgba instanceof Uint8ClampedArray)) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    if (palette.length > 256) {
+      throw new Error("applyPalette() only works with 256 colors or less");
+    }
+    const data = new Uint32Array(rgba.buffer);
+    const length = data.length;
+    const bincount = format === "rgb444" ? 4096 : 65536;
+    const index = new Uint8Array(length);
+    const cache = new Array(bincount);
+    const hasAlpha = format === "rgba4444";
+    if (format === "rgba4444") {
+      for (let i = 0; i < length; i++) {
+        const color = data[i];
+        const a = color >> 24 & 255;
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const key = rgba8888_to_rgba4444(r, g, b, a);
+        const idx = key in cache ? cache[key] : cache[key] = nearestColorIndexRGBA(r, g, b, a, palette);
+        index[i] = idx;
+      }
+    } else {
+      const rgb888_to_key = format === "rgb444" ? rgb888_to_rgb444 : rgb888_to_rgb565;
+      for (let i = 0; i < length; i++) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const key = rgb888_to_key(r, g, b);
+        const idx = key in cache ? cache[key] : cache[key] = nearestColorIndexRGB(r, g, b, palette);
+        index[i] = idx;
+      }
+    }
+    return index;
+  }
+  function nearestColorIndexRGBA(r, g, b, a, palette) {
+    let k = 0;
+    let mindist = 1e100;
+    for (let i = 0; i < palette.length; i++) {
+      const px2 = palette[i];
+      const a2 = px2[3];
+      let curdist = sqr2(a2 - a);
+      if (curdist > mindist)
+        continue;
+      const r2 = px2[0];
+      curdist += sqr2(r2 - r);
+      if (curdist > mindist)
+        continue;
+      const g2 = px2[1];
+      curdist += sqr2(g2 - g);
+      if (curdist > mindist)
+        continue;
+      const b2 = px2[2];
+      curdist += sqr2(b2 - b);
+      if (curdist > mindist)
+        continue;
+      mindist = curdist;
+      k = i;
+    }
+    return k;
+  }
+  function nearestColorIndexRGB(r, g, b, palette) {
+    let k = 0;
+    let mindist = 1e100;
+    for (let i = 0; i < palette.length; i++) {
+      const px2 = palette[i];
+      const r2 = px2[0];
+      let curdist = sqr2(r2 - r);
+      if (curdist > mindist)
+        continue;
+      const g2 = px2[1];
+      curdist += sqr2(g2 - g);
+      if (curdist > mindist)
+        continue;
+      const b2 = px2[2];
+      curdist += sqr2(b2 - b);
+      if (curdist > mindist)
+        continue;
+      mindist = curdist;
+      k = i;
+    }
+    return k;
+  }
+  function snapColorsToPalette(palette, knownColors, threshold = 5) {
+    if (!palette.length || !knownColors.length)
+      return;
+    const paletteRGB = palette.map((p) => p.slice(0, 3));
+    const thresholdSq = threshold * threshold;
+    const dim = palette[0].length;
+    for (let i = 0; i < knownColors.length; i++) {
+      let color = knownColors[i];
+      if (color.length < dim) {
+        color = [color[0], color[1], color[2], 255];
+      } else if (color.length > dim) {
+        color = color.slice(0, 3);
+      } else {
+        color = color.slice();
+      }
+      const r = nearestColorIndexWithDistance(paletteRGB, color.slice(0, 3), euclideanDistanceSquared);
+      const idx = r[0];
+      const distanceSq = r[1];
+      if (distanceSq > 0 && distanceSq <= thresholdSq) {
+        palette[idx] = color;
+      }
+    }
+  }
+  function sqr2(a) {
+    return a * a;
+  }
+  function nearestColorIndex(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    let minDist = Infinity;
+    let minDistIndex = -1;
+    for (let j = 0; j < colors.length; j++) {
+      const paletteColor = colors[j];
+      const dist = distanceFn(pixel, paletteColor);
+      if (dist < minDist) {
+        minDist = dist;
+        minDistIndex = j;
+      }
+    }
+    return minDistIndex;
+  }
+  function nearestColorIndexWithDistance(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    let minDist = Infinity;
+    let minDistIndex = -1;
+    for (let j = 0; j < colors.length; j++) {
+      const paletteColor = colors[j];
+      const dist = distanceFn(pixel, paletteColor);
+      if (dist < minDist) {
+        minDist = dist;
+        minDistIndex = j;
+      }
+    }
+    return [minDistIndex, minDist];
+  }
+  function nearestColor(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    return colors[nearestColorIndex(colors, pixel, distanceFn)];
+  }
+
+  // src/index.js
+  function GIFEncoder(opt = {}) {
+    const {initialCapacity = 4096, auto = true} = opt;
+    const stream = createStream(initialCapacity);
+    const HSIZE = 5003;
+    const accum = new Uint8Array(256);
+    const htab = new Int32Array(HSIZE);
+    const codetab = new Int32Array(HSIZE);
+    let hasInit = false;
+    return {
+      reset() {
+        stream.reset();
+        hasInit = false;
+      },
+      finish() {
+        stream.writeByte(constants_default.trailer);
+      },
+      bytes() {
+        return stream.bytes();
+      },
+      bytesView() {
+        return stream.bytesView();
+      },
+      get buffer() {
+        return stream.buffer;
+      },
+      get stream() {
+        return stream;
+      },
+      writeHeader,
+      writeFrame(index, width, height, opts = {}) {
+        const {
+          transparent = false,
+          transparentIndex = 0,
+          delay = 0,
+          palette = null,
+          repeat = 0,
+          colorDepth = 8,
+          dispose = -1
+        } = opts;
+        let first = false;
+        if (auto) {
+          if (!hasInit) {
+            first = true;
+            writeHeader();
+            hasInit = true;
+          }
+        } else {
+          first = Boolean(opts.first);
+        }
+        width = Math.max(0, Math.floor(width));
+        height = Math.max(0, Math.floor(height));
+        if (first) {
+          if (!palette) {
+            throw new Error("First frame must include a { palette } option");
+          }
+          encodeLogicalScreenDescriptor(stream, width, height, palette, colorDepth);
+          encodeColorTable(stream, palette);
+          if (repeat >= 0) {
+            encodeNetscapeExt(stream, repeat);
+          }
+        }
+        const delayTime = Math.round(delay / 10);
+        encodeGraphicControlExt(stream, dispose, delayTime, transparent, transparentIndex);
+        const useLocalColorTable = Boolean(palette) && !first;
+        encodeImageDescriptor(stream, width, height, useLocalColorTable ? palette : null);
+        if (useLocalColorTable)
+          encodeColorTable(stream, palette);
+        encodePixels(stream, index, width, height, colorDepth, accum, htab, codetab);
+      }
+    };
+    function writeHeader() {
+      writeUTFBytes(stream, "GIF89a");
+    }
+  }
+  function encodeGraphicControlExt(stream, dispose, delay, transparent, transparentIndex) {
+    stream.writeByte(33);
+    stream.writeByte(249);
+    stream.writeByte(4);
+    if (transparentIndex < 0) {
+      transparentIndex = 0;
+      transparent = false;
+    }
+    var transp, disp;
+    if (!transparent) {
+      transp = 0;
+      disp = 0;
+    } else {
+      transp = 1;
+      disp = 2;
+    }
+    if (dispose >= 0) {
+      disp = dispose & 7;
+    }
+    disp <<= 2;
+    const userInput = 0;
+    stream.writeByte(0 | disp | userInput | transp);
+    writeUInt16(stream, delay);
+    stream.writeByte(transparentIndex || 0);
+    stream.writeByte(0);
+  }
+  function encodeLogicalScreenDescriptor(stream, width, height, palette, colorDepth = 8) {
+    const globalColorTableFlag = 1;
+    const sortFlag = 0;
+    const globalColorTableSize = colorTableSize(palette.length) - 1;
+    const fields = globalColorTableFlag << 7 | colorDepth - 1 << 4 | sortFlag << 3 | globalColorTableSize;
+    const backgroundColorIndex = 0;
+    const pixelAspectRatio = 0;
+    writeUInt16(stream, width);
+    writeUInt16(stream, height);
+    stream.writeBytes([fields, backgroundColorIndex, pixelAspectRatio]);
+  }
+  function encodeNetscapeExt(stream, repeat) {
+    stream.writeByte(33);
+    stream.writeByte(255);
+    stream.writeByte(11);
+    writeUTFBytes(stream, "NETSCAPE2.0");
+    stream.writeByte(3);
+    stream.writeByte(1);
+    writeUInt16(stream, repeat);
+    stream.writeByte(0);
+  }
+  function encodeColorTable(stream, palette) {
+    const colorTableLength = 1 << colorTableSize(palette.length);
+    for (let i = 0; i < colorTableLength; i++) {
+      let color = [0, 0, 0];
+      if (i < palette.length) {
+        color = palette[i];
+      }
+      stream.writeByte(color[0]);
+      stream.writeByte(color[1]);
+      stream.writeByte(color[2]);
+    }
+  }
+  function encodeImageDescriptor(stream, width, height, localPalette) {
+    stream.writeByte(44);
+    writeUInt16(stream, 0);
+    writeUInt16(stream, 0);
+    writeUInt16(stream, width);
+    writeUInt16(stream, height);
+    if (localPalette) {
+      const interlace = 0;
+      const sorted = 0;
+      const palSize = colorTableSize(localPalette.length) - 1;
+      stream.writeByte(128 | interlace | sorted | 0 | palSize);
+    } else {
+      stream.writeByte(0);
+    }
+  }
+  function encodePixels(stream, index, width, height, colorDepth = 8, accum, htab, codetab) {
+    lzwEncode_default(width, height, index, colorDepth, stream, accum, htab, codetab);
+  }
+  function writeUInt16(stream, short) {
+    stream.writeByte(short & 255);
+    stream.writeByte(short >> 8 & 255);
+  }
+  function writeUTFBytes(stream, text) {
+    for (var i = 0; i < text.length; i++) {
+      stream.writeByte(text.charCodeAt(i));
+    }
+  }
+  function colorTableSize(length) {
+    return Math.max(Math.ceil(Math.log2(length)), 1);
+  }
+  var src_default = GIFEncoder;
+
+  return exports;
+})();
+/* ===== end of gifenc ===== */
+</script>
+<script>
+/* ===== AFNI slice timing pattern detection (ported from Python to JavaScript) =====
+ *
+ * Ported from AFNI's afni_util.py (python_scripts/afnipy/afni_util.py):
+ *   timing_to_slice_pattern, _uniq_ints_to_tpattern, _alt_z_D_slice_itimes,
+ *   slice_pattern_to_timing, slice_pattern_to_order, and the small helpers they call
+ *   (get_unique_sublist, lists_are_same, GCD, mean, __mean_slice_diff).
+ * Original code and comments by the AFNI authors (Rick Reynolds, [rickr], and others),
+ * National Institute of Mental Health (NIMH), NIH.  https://github.com/afni/afni
+ * AFNI is distributed under a Public Domain Notice for work by U.S. Government employees
+ * (see https://github.com/afni/afni/blob/master/LICENSE.txt), which asks for attribution
+ * and citation of the authors:
+ *   https://afni.nimh.nih.gov/pub/dist/doc/htmldoc/published/citations.html
+ *
+ * Changes from the Python originals: translated to JavaScript, Python's round() (halves go to the
+ * nearest even number) is reproduced by pyRound(), the verbose printing and warnings are removed,
+ * and only the six fixed to3d patterns are needed inside slice_pattern_to_order/_timing.
+ * The original comments are kept, with '#' changed to '//'.
+ */
+window.AFNI_TPAT = (function () {
+
+  const g_tpattern_irreg = 'irregular';
+
+  // Python's round(x, ndigits): halves round to the nearest even number (Math.round does not do this)
+  function pyRound(x, nd) {
+    nd = nd || 0;
+    const m = Math.pow(10, nd), y = x * m, f = Math.floor(y), d = y - f;
+    let r;
+    if (d > 0.5) r = f + 1;
+    else if (d < 0.5) r = f;
+    else r = (f % 2 === 0) ? f : f + 1;
+    return r / m;
+  }
+
+  // get_unique_sublist(inlist)
+  //   return a copy of inlist, but where elements are unique
+  //   (the order is not altered, first one found is kept)
+  function get_unique_sublist(inlist) {
+    const newlist = [];
+    for (const val of inlist) if (newlist.indexOf(val) < 0) newlist.push(val);
+    return newlist;
+  }
+
+  // lists_are_same(list1, list2)
+  //   return 1 if the lists have the same values, else 0
+  function lists_are_same(list1, list2) {
+    if (!list1.length && !list2.length) return 1;
+    if (!list1.length) return 0;
+    if (!list2.length) return 0;
+    if (list1.length !== list2.length) return 0;
+    for (let ind = 0; ind < list1.length; ind++) if (list1[ind] !== list2[ind]) return 0;
+    return 1;
+  }
+
+  // GCD(a, b)
+  //   return the greatest common denominator of ints a and b
+  function GCD(a, b) {
+    a = Math.abs(a); b = Math.abs(b);
+    while (b !== 0) { const r = a % b; a = b; b = r; }
+    return a;
+  }
+
+  // mean(vec)
+  //   return the vector mean
+  function mean(vec) {
+    if (!vec.length) return 0.0;
+    let tot = 0.0;
+    for (const v of vec) tot += v;
+    return tot / vec.length;
+  }
+
+  // __mean_slice_diff(vals)
+  //   return what seems to be the slice diff
+  //   - get unique, sorted sublist, then diffs, then mean
+  function __mean_slice_diff(vals) {
+    const unique = get_unique_sublist(vals);
+    const nunique = unique.length;
+    // quick return - when there are no diffs
+    if (nunique < 2) return 0.0;
+
+    // sort unique sublist
+    unique.sort((a, b) => a - b);
+
+    // get first diffs
+    const diffs = [];
+    for (let i = 0; i < nunique - 1; i++) diffs.push(unique[i + 1] - unique[i]);
+    diffs.sort((a, b) => a - b);
+
+    // return mean
+    return mean(diffs);
+  }
+
+  // slice_pattern_to_order(pattern, nslices)
+  //   return a list of slice order indices
+  //   (a permuted list of 0..nslices-1)
+  //
+  //     pattern : slice pattern (based on to3d - e.g. alt+z, simult)
+  //     nslices : number of slices to apply the pattern to
+  //
+  //   Given one of the g_valid_slice_patterns and a number of slices, return
+  //   an array of slice indices, in the order they would be acquired.
+  //   (Only the six fixed patterns used by _uniq_ints_to_tpattern are ported here.)
+  function slice_pattern_to_order(pattern, nslices) {
+    const range = (a, b, s) => { const r = []; if (s > 0) for (let i = a; i < b; i += s) r.push(i); else for (let i = a; i > b; i += s) r.push(i); return r; };
+    let order = null;
+
+    // sequential
+    if (pattern === 'seq+z') {
+      order = range(0, nslices, 1);
+    // reverse sequential
+    } else if (pattern === 'seq-z') {
+      order = range(0, nslices, 1).map(ind => nslices - 1 - ind);
+
+    // alternating positive, get evens then odds
+    } else if (pattern === 'alt+z') {
+      order = range(0, nslices, 2).concat(range(1, nslices, 2));
+    // alternating negative, similar but top-down
+    } else if (pattern === 'alt-z') {
+      // start from final position (nslices-1) and work downward
+      order = range(nslices - 1, -1, -2).concat(range(nslices - 2, -1, -2));
+
+    // the z2 patterns are similar to alt, but odds come first
+    } else if (pattern === 'alt+z2') {
+      order = range(1, nslices, 2).concat(range(0, nslices, 2));
+    // alternating negative, similar but top-down
+    } else if (pattern === 'alt-z2') {
+      order = range(nslices - 2, -1, -2).concat(range(nslices - 1, -1, -2));
+    }
+    return order;
+  }
+
+  // slice_pattern_to_timing(pattern, nslices)
+  //   given tpattern and nslices, return a list of slice times
+  //   (TR == 0 and multiband level 1 in the original, so the output is an int list,
+  //    as if TR==nslices: the acquisition index of each slice)
+  //
+  //   method:
+  //      - get slice_pattern_to_order()
+  //        - this is a list of slice indexes in the order acquired
+  //      - attach the consecutive index list, range(nslices)
+  //        - i.e, make list of [ [slice_index, acquisition_index] ]
+  //      - sort() - i.e. by slice_index
+  //        - so element [0] values will be the sorted list of slices
+  //      - grab element [1] from each
+  //        - this is the order the given slice was acquired in
+  function slice_pattern_to_timing(pattern, nslices) {
+    if (nslices <= 0) return [];
+    if (nslices === 1) return [0];
+
+    // first get the slice order
+    const order = slice_pattern_to_order(pattern, nslices);
+    if (order === null) return [];
+
+    // attach index and sort
+    const slice_ordering = order.map((o, ind) => [o, ind]);
+    slice_ordering.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+
+    // grab each element [1]
+    return slice_ordering.map(so => so[1]);
+  }
+
+  // _alt_z_D_slice_itimes(nslices, D)
+  //   given int D != 0, return an array with index form slice timing
+  //   (so where TR == nslices) for pattern alt+z_D
+  //   (if D<0, return alt-z_A, where A = abs(D))
+  //
+  //   return an array
+  function _alt_z_D_slice_itimes(nslices, D) {
+    // compute with abs(D) and reverse later if D < 0
+    const AD = Math.abs(D);
+    if (AD <= 1 || nslices < 1) return [];
+
+    const order = new Array(nslices).fill(0);
+
+    // each time, do nslices/GCD(slices,AD) slices and add gind
+    const gcd = GCD(AD, nslices);
+    const nsper = Math.floor(nslices / gcd);
+    let index = 0;
+    for (let gind = 0; gind < gcd; gind++) {
+      for (let s = 0; s < nsper; s++) {
+        order[(s * AD + gind) % nslices] = index;
+        index += 1;
+      }
+    }
+
+    // make sure that we didn't mess up, there should be only 1 zero
+    if (order.filter(v => v === 0).length > 1) return [];
+
+    // if negative, alt-z_AD, so reverse the timing to start from the other end
+    if (D < 0) order.reverse();
+
+    return order;
+  }
+
+  // _uniq_ints_to_tpattern(tints)
+  //   given a list of (unique) ints 0..N-1, try to match a timing pattern
+  //     since uniq, do not test 'simult'
+  //     test for : 'seq+z', 'seq-z', 'alt+z', 'alt-z', 'alt+z2', 'alt-z2'
+  //     also     : 'alt+z_D', for some integer D (or 'alt-z_D')
+  //     - for each test pattern:
+  //         - compare with slice_pattern_to_timing()
+  //   + now also test for alt+z_D, for some integer D
+  //         - while alt+z acquires every other slice, alt+z_D acquires
+  //           every Dth slice (so alt+z == alt+z_2)
+  //         - alt+z    slice order: 0, 2, 4, ..., 1, 3, 5
+  //         - alt+z_D slice order: 0, D, 2D, 3D, ... (all modulo nslices)
+  //         * D *must* be relatively prime to nslices for this to work
+  //     if no match, return 'irregular'
+  //
+  //   return something in g_valid_slice_patterns or 'irregular'
+  function _uniq_ints_to_tpattern(tints) {
+    const nslices = tints.length;
+
+    for (const tpat of ['seq+z', 'seq-z', 'alt+z', 'alt-z', 'alt+z2', 'alt-z2']) {
+      // get the expected list, compare and clean up
+      const ttimes = slice_pattern_to_timing(tpat, tints.length);
+      const rv = lists_are_same(tints, ttimes);
+
+      // did it match?
+      if (rv) return tpat;
+    }
+
+    // try bigger alt's
+    if (nslices < 3) return g_tpattern_irreg;
+
+    // try alt+z_D : not every other, but every Dth
+    if (tints[0] === 0 && tints.indexOf(1) >= 0) {
+      const D = tints.indexOf(1);  // offset from start
+      const ttimes = _alt_z_D_slice_itimes(nslices, D);
+      const rv = lists_are_same(tints, ttimes);
+      if (rv) return 'alt+z_' + D;
+    }
+
+    // try alt-z_D : same as '+', but reverse order
+    else if (tints[tints.length - 1] === 0 && tints.indexOf(1) >= 0) {
+      const D = nslices - 1 - tints.indexOf(1);  // positive offset from the end
+      // pass -D  for alt-z
+      const ttimes = _alt_z_D_slice_itimes(nslices, -D);
+      const rv = lists_are_same(tints, ttimes);
+      if (rv) return 'alt-z_' + D;
+    }
+
+    // failure
+    return g_tpattern_irreg;
+  }
+
+  // timing_to_slice_pattern(timing, rdigits=1, tr=0)
+  //   given an array of slice times, try to return multiband level and
+  //   a pattern in g_valid_slice_patterns
+  //
+  //   inputs:
+  //      timing     : <float list> : slice times
+  //      rdigits    : <int>        : num digits to round to for required test
+  //      tr         : float        : requested TR, if passed
+  //
+  //   method:
+  //      - detect timing grid (TR = tgrid*nslice_times (unique))
+  //        - if passed tr > 0, use it
+  //      - multiband = number of repeated time sets (ntimes/nunique)
+  //      - round timing/tgrid
+  //         - test as ints in {0..nunique-1}
+  //         - detect timing pattern in this int list
+  //         - check for multiband # of repeats
+  //
+  //   return status/mb level (int), tpattern (string):
+  //     status     -1   invalid timing
+  //                 0   invalid multiband (not even 1)
+  //              >= 1   multiband level of timing (usually 1)
+  //     tpattern        val in g_valid_slice_patterns or 'irregular'
+  function timing_to_slice_pattern(timing, rdigits, tr) {
+    if (rdigits === undefined) rdigits = 1;
+    if (tr === undefined) tr = 0;
+
+    // ----------------------------------------------------------------------
+    // prep: get basic data
+    //    slice diff (tgrid), TR, mblevel
+    //    unique sublist (tunique), timing and unique lengths
+
+    // default pattern and bad ones (to avoid random typos)
+    const defpat = 'simult';
+
+    // first, estimate the slice diff (prefer mean over median for weak timing)
+    const tunique = get_unique_sublist(timing);
+    let tgrid = __mean_slice_diff(timing);
+
+    const ntimes = timing.length;
+    const nunique = tunique.length;
+
+    // be sure there is something to work with
+    if (nunique <= 1) return [1, defpat];
+
+    // TR is slice time * num_slices_times
+    let TR = tgrid * nunique;
+
+    // if tr was passed, apply it instead (set TR and tgrid)
+    if (tr > 0) {
+      TR = tr;
+      tgrid = TR / nunique;
+    }
+
+    // note multiband level (number of repeated times)
+    const mblevel = pyRound(ntimes / nunique);
+
+    // if TR is not valid, we are out of here
+    if (TR < 0.0) return [-1, defpat];
+    if (TR === 0.0) return [1, defpat];
+
+    // ----------------------------------------------------------------------
+    // scale timing: divide by tgrid to put in {0, 1, ..., nunique-1}
+    const scalar = 1.0 / tgrid;
+    const tscale = timing.map(t => t * scalar);
+
+    // get rounded unique sublist and sort, to compare against ints
+    const tround = get_unique_sublist(tscale.map(t => pyRound(t)));
+    tround.sort((a, b) => a - b);
+
+    // ----------------------------------------------------------------------
+    // tests:
+
+    // tround MUST be consecutive ints
+    // (test that they round well, and are consecutive and complete)
+    for (let ind = 0; ind < tround.length; ind++) {
+      if (ind !== tround[ind]) return [1, defpat];
+    }
+
+    // and tround must be the same length as nunique
+    if (tround.length !== nunique) return [1, defpat];
+
+    // does mblevel partition ntimes?
+    if (ntimes !== mblevel * pyRound(ntimes / mblevel, rdigits + 1)) return [1, defpat];
+
+    // (the check of tscale being close to ints only produces a warning in the original)
+
+    // ----------------------------------------------------------------------
+    // at this point, the sorted list has a regular (multiband?) pattern
+    // so now we :
+    //   - choose a pattern based on the first nunique entries
+    //   - verify that the pattern repeats mblevel times
+
+    // round scaled times to be ints in {1..nunique-1} (but full length)
+    const tints = tscale.map(t => pyRound(t));
+    const ti0 = tints.slice(0, nunique);
+
+    // finally, the real step: try to detect a pattern in the first nunique
+    const tpat = _uniq_ints_to_tpattern(ti0);
+
+    // pattern must match for each other mblevel's
+    for (let bandind = 1; bandind < mblevel; bandind++) {
+      const offset = bandind * nunique;
+      if (!lists_are_same(ti0, tints.slice(offset, offset + nunique))) {
+        // failure, not a repeated list
+        return [0, g_tpattern_irreg];
+      }
+    }
+
+    return [mblevel, tpat];
+  }
+
+  // like Afni1D.get_tpattern(): an invalid status gives the pattern 'INVALID'
+  function detect(timing) {
+    const r = timing_to_slice_pattern(timing, 1, 0);
+    return { mb: r[0], pattern: r[0] < 0 ? 'INVALID' : r[1] };
+  }
+
+  return { detect, timing_to_slice_pattern, _uniq_ints_to_tpattern, _alt_z_D_slice_itimes, slice_pattern_to_timing };
+})();
+/* ===== end of AFNI slice timing pattern detection ===== */
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const dark=matchMedia('(prefers-color-scheme: dark)').matches;
+// field-of-view interior is dark (like an MR image) in both themes so the white 'now' slices stand out
+const LIGHT={bg:'#ffffff',fov:'#111111',box:'#444441',line:'#262626',act:'#ffffff',ink:'#555555',sep:'#8a8a8a',txt:'#1a1a1a'};
+const DARK={bg:null,fov:'#0a0a0a',box:'#9c9c9c',line:'#262626',act:'#ffffff',ink:'#b4b4b4',sep:'#8a8a8a',txt:'#efefef'};
+// 'classic' view (checkbox off): white = now, blue = already acquired this TR (dark interior so white shows)
+const CLASSIC_LIGHT={bg:'#ffffff',fov:'#111111',box:'#444441',line:'#262626',act:'#ffffff',done:'#185FA5',ink:'#555555',sep:'#8a8a8a',txt:'#1a1a1a'};
+const CLASSIC_DARK={bg:null,fov:'#0a0a0a',box:'#9c9c9c',line:'#262626',act:'#ffffff',done:'#185FA5',ink:'#b4b4b4',sep:'#8a8a8a',txt:'#efefef'};
+function theme(recency,isDark){return recency?(isDark?DARK:LIGHT):(isDark?CLASSIC_DARK:CLASSIC_LIGHT);}
+const TH=dark?DARK:LIGHT;
+// Recency colormap (viridis): 0 = just acquired (yellow) ... 1 = a full TR ago (dark purple)
+const CMAP=[[0.00,[253,231,37]],[0.25,[94,201,98]],[0.50,[33,145,140]],[0.75,[59,82,139]],[1.00,[68,1,84]]];
+function recencyColor(f){
+  f=Math.min(1,Math.max(0,f));
+  for(let i=1;i<CMAP.length;i++){
+    const [f1,c1]=CMAP[i];
+    if(f<=f1){const [f0,c0]=CMAP[i-1],u=(f-f0)/(f1-f0);
+      return 'rgb('+c0.map((v,j)=>Math.round(v+(c1[j]-v)*u)).join(',')+')';}
+  }
+  return 'rgb('+CMAP[CMAP.length-1][1].join(',')+')';
+}
+$('gradBar').style.background='linear-gradient(to right,'+CMAP.map(([f,c])=>'rgb('+c.join(',')+') '+(f*100)+'%').join(',')+')';
+
+let T=[],TR=2,NS=0,uniq=[],sliceSlot=[],MB=1,NG=1,PAT='',sim=0,playing=true,last=null;
+const SLOT_TOL=0.001;   // slice times within 1 ms of each other count as the same time slot (absorbs rounding in DICOM/JSON times)
+
+// Summary numbers shown in the lower right of the page, the GIF and the 2D graph
+function statsLines(){return ['TR = '+TR+' s',NS+' slices',uniq.length+' time slots',MB>1?'Multiband '+MB:'Single band','Pattern: '+PAT];}
+function showStats(){$('stats').innerHTML=statsLines().join('<br>');}
+function setMsg(t,err){$('msg').textContent=t;$('msg').style.color=err?'var(--text-danger)':'var(--text-secondary)';}
+
+// Parse and validate the pasted slice times
+function load(){
+  const toks=$('times').value.replace(/[\[\]\(\),;]/g,' ').trim().split(/\s+/).filter(Boolean);
+  const tr=parseFloat($('tr').value);
+  if(!(tr>0)){setMsg('Enter a TR greater than 0.',true);return false;}
+  if(!toks.length){setMsg('Paste at least one slice time.',true);return false;}
+  const v=toks.map(Number);
+  const bad=toks.find((s,i)=>!isFinite(v[i]));
+  if(bad!==undefined){setMsg('Not a number: "'+bad.slice(0,20)+'"',true);return false;}
+  const out=v.findIndex(x=>x<0||x>=tr);
+  if(out>=0){setMsg('Slice '+out+' time '+v[out]+' s is outside 0 to TR.',true);return false;}
+  T=v;TR=tr;NS=T.length;
+  // group times into time slots (distinct acquisition times, with a small tolerance)
+  const sorted=[...T].sort((a,b)=>a-b);uniq=[];
+  sorted.forEach(t=>{if(!uniq.length||t-uniq[uniq.length-1]>SLOT_TOL)uniq.push(t);});
+  sliceSlot=T.map(t=>{let k=0;for(let j=0;j<uniq.length;j++)if(uniq[j]<=t+SLOT_TOL)k=j;return k;});
+  // infer multiband factor: every slot must hold the same number of slices
+  const counts=new Array(uniq.length).fill(0);sliceSlot.forEach(s=>counts[s]++);
+  MB=counts.every(n=>n===counts[0])?counts[0]:1;
+  // slice order pattern (AFNI/to3d name, e.g. alt+z_13), detected with AFNI's own method on the times exactly as given
+  // (AFNI counts two times as the same only when they are exactly equal, unlike the 1 ms slot grouping above);
+  // AFNI answers 'simult' for any timing it cannot put on a regular grid, so that is shown as 'irregular' unless all times really are equal
+  {const d=AFNI_TPAT.detect(T);
+   PAT=new Set(T).size<=1?'simult':(d.pattern==='simult'||d.pattern==='INVALID')?'irregular':d.pattern;}
+  // color/shape groups: contiguous blocks of NS/MB slices, used only when each slot takes
+  // exactly one slice from each block (the usual SMS layout); otherwise all one group
+  NG=1;
+  if(MB>1&&NS%MB===0){const per=NS/MB;
+    const ok=counts.every((_,s)=>{const blocks=new Set();sliceSlot.forEach((ss,i)=>{if(ss===s)blocks.add(Math.floor(i/per));});return blocks.size===MB;});
+    if(ok)NG=MB;}
+  sim=0;
+  const uneven=!counts.every(n=>n===counts[0]);
+  // warnings stay in the message line; the summary numbers go to the lower-right box (and both exports)
+  const warn=[];
+  if(uneven)warn.push('Time slots hold different numbers of slices.');
+  if(MB>1&&NG===1)warn.push('Simultaneous slices are not evenly spaced, so groups are not colored separately.');
+  setMsg(warn.join(' '),false);
+  showStats();
+  return true;
+}
+
+// Speed slider: logarithmic, 0.01x to 1x real time
+const speed=()=>Math.pow(10,-2+2*$('spd').value/100);
+function fmtSpeed(){const s=speed();$('spdOut').textContent=(s>=0.1?s.toFixed(2):s.toFixed(3))+'× = '+(TR/s).toFixed(1)+' s per TR';}
+
+function curSlot(tin){let k=0;for(let i=0;i<uniq.length;i++)if(uniq[i]<=tin+1e-9)k=i;return k;}
+
+// Draw the FOV box with slices; used for both screen and GIF frames
+// recency = true: color every slice by time since last acquired (tnow = time within TR;
+//   firstVol = true while no slice has been acquired before this TR)
+// recency = false: classic view, filling in the slices acquired so far this TR
+function drawScene(c,W,H,cur,recency,th,tnow,firstVol){
+  const side=Math.min(W-70,H-24),x0=62,y0=(H-side)/2,h=side/NS;
+  if(th.fov){c.fillStyle=th.fov;c.fillRect(x0,y0,side,side);}
+  for(let i=0;i<NS;i++){
+    const y=y0+side-(i+1)*h,s=sliceSlot[i];
+    if(s===cur){c.fillStyle=th.act;c.fillRect(x0,y,side,h);continue;}
+    if(!recency){if(s<cur){c.fillStyle=th.done;c.fillRect(x0,y,side,h);}continue;}
+    let age=tnow-T[i];                 // time since this slice was last acquired
+    if(age<0){if(firstVol)continue;age+=TR;}   // acquired in the previous TR (none yet during volume 1)
+    c.fillStyle=recencyColor(age/TR);c.fillRect(x0,y,side,h);
+  }
+  c.strokeStyle=th.line;c.lineWidth=0.5;c.beginPath();
+  for(let i=1;i<NS;i++){const y=Math.round(y0+i*h)+0.25;c.moveTo(x0,y);c.lineTo(x0+side,y);}
+  c.stroke();
+  if(NG>1){
+    c.strokeStyle=th.sep;c.lineWidth=1;c.setLineDash([3,3]);
+    for(let g=1;g<NG;g++){const y=y0+side-g*(NS/NG)*h;c.beginPath();c.moveTo(x0-4,y);c.lineTo(x0+side+4,y);c.stroke();}
+    c.setLineDash([]);
+  }
+  c.strokeStyle=th.box;c.lineWidth=1.5;c.strokeRect(x0,y0,side,side);
+  c.fillStyle=th.ink;c.font='14px sans-serif';c.textAlign='right';c.textBaseline='middle';
+  const ticks=[];for(let i=0;i<NS;i+=10)ticks.push(i);
+  if(NS-1-ticks[ticks.length-1]>=4)ticks.push(NS-1);
+  ticks.forEach(i=>c.fillText(i,x0-7,y0+side-(i+0.5)*h));
+  c.save();c.translate(16,y0+side/2);c.rotate(-Math.PI/2);c.textAlign='center';c.font='15px sans-serif';
+  c.fillText(axisLabel(),0,0);c.restore();
+  return x0+side;
+}
+
+const cv=$('cv'),ctx=cv.getContext('2d');
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(d,0,0,d,0,0);}
+function activeList(cur){return T.map((t,i)=>sliceSlot[i]===cur?i:null).filter(v=>v!==null).join(', ');}
+
+function draw(){
+  if(!NS)return;
+  const r=cv.getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);
+  const tin=sim%TR,cur=curSlot(tin);
+  drawScene(ctx,r.width,r.height,cur,$('trail').checked,theme($('trail').checked,dark),tin,sim<TR-1e-9);
+  $('clk').textContent=tin.toFixed(3)+' s';
+  $('slot').textContent=(cur+1)+' of '+uniq.length;
+  $('act').textContent=activeList(cur);
+  $('vol').textContent=Math.floor(sim/TR+1e-9)+1;
+}
+function loop(ts){if(last!==null&&playing)sim+=(ts-last)/1000*speed();last=ts;draw();requestAnimationFrame(loop);}
+
+const pb=$('play');
+function setPlay(p){playing=p;pb.innerHTML=p?'❚❚ Pause':'▶ Play';}
+pb.addEventListener('click',()=>setPlay(!playing));
+$('step').addEventListener('click',()=>{
+  setPlay(false);
+  const base=Math.floor(sim/TR+1e-9)*TR,cur=curSlot(sim-base);
+  sim=cur+1<uniq.length?base+uniq[cur+1]+1e-6:base+TR+uniq[0]+1e-6;
+});
+$('reset').addEventListener('click',()=>{sim=0;});
+function syncLegend(){const r=$('trail').checked;$('legendRecency').style.display=r?'flex':'none';$('legendClassic').style.display=r?'none':'flex';}
+$('doneSwatch').style.background=(dark?CLASSIC_DARK:CLASSIC_LIGHT).done;
+syncLegend();
+$('trail').addEventListener('change',()=>{syncLegend();draw();});
+$('spd').addEventListener('input',fmtSpeed);
+$('apply').addEventListener('click',()=>{if(load()){setDataType('');ORI.plane='axial';ORI.reversed=false;refreshDirMenu();fmtSpeed();$('gradMax').textContent=TR+' s';draw();}});
+$('times').addEventListener('input',()=>setMsg('Press Apply list to use the edited times.',false));
+
+// GIF export (gifenc library, embedded in this file)
+async function loadGifLib(){return window.gifenc;}
+
+$('gif').addEventListener('click',async()=>{
+  const out=$('gifOut'),btn=$('gif');
+  btn.disabled=true;out.style.color='var(--text-secondary)';out.textContent='Rendering GIF…';
+  try{
+    const {GIFEncoder,quantize,applyPalette}=await loadGifLib();
+    const W=660,H=460,TOP=34,FH=H+TOP,oc=document.createElement('canvas');oc.width=W;oc.height=FH;  // H = height of the graph area; TOP = title band
+    const c=oc.getContext('2d',{willReadFrequently:true});
+    const enc=GIFEncoder(),sp=speed(),trail=$('trail').checked;
+    for(let k=0;k<uniq.length;k++){
+      c.fillStyle=LIGHT.bg;c.fillRect(0,0,W,FH);
+      // title band
+      c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle=LIGHT.txt;c.font='bold 22px sans-serif';
+      drawTitle(c,16,34);
+      c.save();c.translate(0,TOP);
+      const right=drawScene(c,470,H,k,trail,theme(trail,false),uniq[k],false),ix=right+24;
+      const rows=[['Time within '+TR+'s TR',uniq[k].toFixed(3)+' s'],['Time slot',(k+1)+' of '+uniq.length],['Slices being acquired',activeList(k)]];
+      let y=40;c.textAlign='left';c.textBaseline='alphabetic';
+      rows.forEach(([l,v])=>{
+        c.fillStyle='#666666';c.font='13px sans-serif';c.fillText(l,ix,y);
+        c.fillStyle=LIGHT.txt;c.font='bold 20px sans-serif';
+        // wrap long values (e.g. many simultaneous slices) to the width of the info column
+        const maxW=W-12-ix,parts=String(v).split(' '),lines=[];let cur='';
+        parts.forEach(w=>{const t=cur?cur+' '+w:w;if(c.measureText(t).width>maxW&&cur){lines.push(cur);cur=w;}else cur=t;});lines.push(cur);
+        lines.forEach((t,j)=>c.fillText(t,ix,y+26+j*24));
+        y+=72+(lines.length-1)*24;
+      });
+      y+=6;
+      if(trail){
+        // legend: white = being acquired now; gradient = time since last acquired
+        c.fillStyle=LIGHT.act;c.fillRect(ix,y-10,14,10);c.strokeStyle='#888888';c.lineWidth=1;c.strokeRect(ix+0.5,y-9.5,13,9);
+        c.fillStyle='#666666';c.font='13px sans-serif';c.fillText('Being acquired now',ix+20,y);y+=24;
+        c.fillText('Time since last acquired',ix,y);y+=6;
+        const gw=150,g=c.createLinearGradient(ix,0,ix+gw,0);
+        CMAP.forEach(([f,col])=>g.addColorStop(f,'rgb('+col.join(',')+')'));
+        c.fillStyle=g;c.fillRect(ix,y,gw,10);y+=24;
+        c.fillStyle='#666666';c.font='12px sans-serif';c.fillText('0 s',ix,y-2);
+        c.textAlign='right';c.fillText(TR+' s',ix+gw,y-2);c.textAlign='left';y+=20;
+      }else{
+        // legend: orange = being acquired now; blue = already acquired this TR
+        // white (outlined) = being acquired now; blue = already acquired this TR
+        c.fillStyle=CLASSIC_LIGHT.act;c.fillRect(ix,y-10,14,10);c.strokeStyle='#888888';c.lineWidth=1;c.strokeRect(ix+0.5,y-9.5,13,9);
+        c.fillStyle='#666666';c.font='13px sans-serif';c.fillText('Being acquired now',ix+20,y);y+=22;
+        c.fillStyle=CLASSIC_LIGHT.done;c.fillRect(ix,y-10,14,10);
+        c.fillStyle='#666666';c.fillText('Already acquired this TR',ix+20,y);y+=22;
+      }
+      // TR / speed note, just below the legend
+      c.fillStyle='#888888';c.font='12px sans-serif';
+      c.fillText('(Animation at '+sp.toFixed(3)+'× speed)',ix,y+4);
+      // summary numbers: right-aligned, bottom aligned with the graph's bottom edge
+      c.font='12px sans-serif';c.fillStyle='#666666';c.textAlign='right';
+      const sl=statsLines(),gh=Math.min(470-70,H-24),boxBottom=(H-gh)/2+gh;
+      sl.forEach((t,i)=>c.fillText(t,W-12,boxBottom-(sl.length-1-i)*16));
+      c.textAlign='left';
+      c.restore();
+      const next=k+1<uniq.length?uniq[k+1]:TR+uniq[0];
+      const delay=Math.max(20,Math.round((next-uniq[k])/sp*1000));
+      const d=c.getImageData(0,0,W,FH).data,pal=quantize(d,256),idx=applyPalette(d,pal);
+      enc.writeFrame(idx,W,FH,{palette:pal,delay});
+    }
+    enc.finish();
+    const url=URL.createObjectURL(new Blob([enc.bytes()],{type:'image/gif'}));
+    // download only: no preview on the page (clear the "Rendering GIF…" status)
+    out.textContent='';
+    const a=document.createElement('a');a.href=url;a.download='Slice_Timing_Visualizer.gif';
+    document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),10000);
+  }catch(e){
+    out.textContent='GIF export failed: '+(e&&e.message?e.message:e);out.style.color='var(--text-danger)';
+  }
+  btn.disabled=false;
+});
+
+
+// ===== Export 2D graph: slice index (x) vs acquisition time (y), one marker shape/color per multiband group =====
+const GROUP_COLORS=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
+const GROUP_SHAPES=['circle','square','triangle','diamond'];
+function drawMarker(c,x,y,shape,col,r){
+  c.fillStyle=col;c.beginPath();
+  if(shape==='circle'){c.arc(x,y,r,0,2*Math.PI);}
+  else if(shape==='square'){c.rect(x-r,y-r,2*r,2*r);}
+  else if(shape==='triangle'){c.moveTo(x,y-r*1.2);c.lineTo(x+r*1.1,y+r*0.8);c.lineTo(x-r*1.1,y+r*0.8);c.closePath();}
+  else {c.moveTo(x,y-r*1.3);c.lineTo(x+r*1.1,y);c.lineTo(x,y+r*1.3);c.lineTo(x-r*1.1,y);c.closePath();}
+  c.fill();
+}
+function niceStep(range,target){
+  const raw=range/target,p=Math.pow(10,Math.floor(Math.log10(raw)));
+  for(const m of [1,2,2.5,5,10])if(m*p>=raw)return m*p;
+  return 10*p;
+}
+function render2DGraph(){
+  const W=760,H=500,S=2,oc=document.createElement('canvas');oc.width=W*S;oc.height=H*S;
+  const c=oc.getContext('2d');c.scale(S,S);
+  c.fillStyle='#ffffff';c.fillRect(0,0,W,H);
+  // title
+  c.textBaseline='alphabetic';c.textAlign='left';c.fillStyle='#1a1a1a';c.font='bold 22px sans-serif';
+  drawTitle(c,16,34);
+  // legend: one entry per multiband group
+  const per=NS/NG,groups=[];
+  for(let g=0;g<NG;g++)groups.push({name:'Slices '+(g*per)+'–'+((g+1)*per-1),
+    col:GROUP_COLORS[g%GROUP_COLORS.length],shape:GROUP_SHAPES[g%GROUP_SHAPES.length]});
+  let lx=70,ly=60;c.font='13px sans-serif';
+  groups.forEach(g=>{const w=c.measureText(g.name).width+16;
+    if(lx+w>W-20){lx=70;ly+=22;}               // wrap legend onto another row
+    drawMarker(c,lx+5,ly,g.shape,g.col,5);c.fillStyle='#555555';c.fillText(g.name,lx+16,ly+5);lx+=w+24;});
+  // plot area
+  const L=70,R=W-20,PT=ly+24,PB=H-100,pw=R-L,ph=PB-PT;   // plot box edges
+  const xmin=-1,xmax=NS,ymin=0,ymax=TR;
+  const X=v=>L+(v-xmin)/(xmax-xmin)*pw, Y=v=>PB-(v-ymin)/(ymax-ymin)*ph;
+  c.lineWidth=1;c.strokeStyle='#e7e7e7';c.fillStyle='#666666';c.font='13px sans-serif';
+  // y grid + ticks
+  const ys=niceStep(TR,8);c.textAlign='right';c.textBaseline='middle';
+  for(let v=0;v<=TR+1e-9;v+=ys){const y=Math.round(Y(v))+0.5;c.beginPath();c.moveTo(L,y);c.lineTo(R,y);c.stroke();
+    c.fillText((+v.toFixed(3)).toString(),L-8,y);}
+  // x ticks
+  const xs=niceStep(NS,9);c.textAlign='center';c.textBaseline='top';
+  for(let v=0;v<NS;v+=xs){const x=X(v);c.fillText(String(Math.round(v)),x,PB+8);}
+  // axes
+  c.strokeStyle='#c2c2c2';c.beginPath();c.moveTo(L,PT);c.lineTo(L,PB);c.lineTo(R,PB);c.stroke();
+  // axis titles
+  c.fillStyle='#555555';c.font='14px sans-serif';c.textBaseline='alphabetic';
+  c.textAlign='center';c.fillText(axisLabel(),L+pw/2,PB+46);
+  c.save();c.translate(22,PT+ph/2);c.rotate(-Math.PI/2);c.textAlign='center';c.fillText('Acquisition time (s)',0,0);c.restore();
+  // points
+  for(let i=0;i<NS;i++){const g=groups[Math.min(NG-1,Math.floor(i/per))];drawMarker(c,X(i),Y(T[i]),g.shape,g.col,4);}
+  // summary numbers: stacked, right-aligned in the lower right
+  c.font='12px sans-serif';c.fillStyle='#888888';c.textAlign='right';
+  const sl=statsLines();sl.forEach((t,i)=>c.fillText(t,R,H-10-(sl.length-1-i)*15));c.textAlign='left';
+  
+  return oc;
+}
+$('graph2d').addEventListener('click',()=>{
+  const out=$('gifOut');out.style.color='var(--text-secondary)';
+  try{
+    const oc=render2DGraph();
+    oc.toBlob(blob=>{
+      // download only: no preview on the page
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement('a');a.href=url;a.download='Slice_Timing_2D_graph.png';
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),10000);
+    },'image/png');
+  }catch(e){out.textContent='2D graph export failed: '+(e&&e.message?e.message:e);out.style.color='var(--text-danger)';}
+});
+
+
+// ===== Data type (fMRI vs DWI), guessed from a dcm2niix .json; shown only when all the evidence agrees =====
+let DTYPE='';
+function guessDataType(o){
+  const has=(v,re)=>(Array.isArray(v)?v.join(' '):String(v||'')).match(re);
+  const strong={dwi:0,func:0},weak={dwi:0,func:0},why={dwi:[],func:[]};
+  const add=(t,s,w)=>{(s==='strong'?strong:weak)[t]++;why[t].push(w);};
+  if(Array.isArray(o.BidsGuess)&&o.BidsGuess[0]==='dwi')add('dwi','strong','BidsGuess');
+  if(Array.isArray(o.BidsGuess)&&o.BidsGuess[0]==='func')add('func','strong','BidsGuess');
+  if(has(o.ImageType,/\bDIFFUSION\b/i))add('dwi','strong','ImageType');
+  if('DiffusionScheme' in o)add('dwi','strong','DiffusionScheme');
+  if(has(o.PulseSequenceDetails,/diff/i))add('dwi','weak','PulseSequenceDetails');
+  if(has(o.PulseSequenceDetails,/bold/i))add('func','weak','PulseSequenceDetails');
+  if(has(o.SequenceName,/ep_b\d/i))add('dwi','weak','SequenceName');
+  if(has(o.SequenceName,/epfid/i))add('func','weak','SequenceName');
+  const pick=(a)=>a.dwi>0&&a.func===0?'dwi':a.func>0&&a.dwi===0?'func':null;
+  const t=pick({dwi:strong.dwi+weak.dwi,func:strong.func+weak.func});   // any conflicting evidence → unknown (no label)
+  return t?{label:t==='dwi'?'DWI':'fMRI',why:why[t]}:null;
+}
+function setDataType(label){DTYPE=label||'';$('dtype').textContent=DTYPE?' · '+DTYPE:'';}
+function drawTitle(c,x,y){
+  c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle='#1a1a1a';c.font='bold 22px sans-serif';
+  const t=$('title').textContent;c.fillText(t,x,y);
+  if(DTYPE){const w=c.measureText(t).width;c.fillStyle='#888888';c.font='22px sans-serif';c.fillText(' · '+DTYPE,x+w,y);}
+}
+
+
+// ===== Slice direction =====
+// SliceTiming entries belong to slice indices, not to anatomical directions, and a .json alone
+// can't say which end slice 0 is, so the user picks it ('Slice direction' menu; foot → head default).
+// The JSON's ImageOrientationPatientDICOM only adjusts the wording for sagittal/coronal slices.
+// SliceEncodingDirection ending in '-' means SliceTiming is listed last slice first (BIDS); it is reversed on load.
+const ORI={plane:'axial',reversed:false};
+const DIR_WORDS={axial:['foot → head','head → foot'],sagittal:['right → left','left → right'],coronal:['back → front','front → back']};
+function dirWords(){return DIR_WORDS[ORI.plane]||DIR_WORDS.axial;}
+function axisLabel(){return 'Slice index ('+dirWords()[+$('sdir').value]+')';}
+function refreshDirMenu(){
+  const w=dirWords(),opts=$('sdir').options;
+  for(let i=0;i<2;i++)opts[i].textContent=w[i].charAt(0).toUpperCase()+w[i].slice(1);
+}
+// plane from DICOM direction cosines (LPS): slice normal = row × column
+function planeFromIOP(iop){
+  if(!Array.isArray(iop)||iop.length!==6||!iop.every(v=>typeof v==='number'))return null;
+  const [a,b,c,d,e,f]=iop,n=[b*f-c*e,c*d-a*f,a*e-b*d];
+  const m=Math.hypot(...n);if(!(m>0))return null;
+  const k=n.map(v=>Math.abs(v)/m);
+  return ['sagittal','coronal','axial'][k.indexOf(Math.max(...k))];
+}
+$('sdir').addEventListener('change',draw);
+
+// ===== Load slice times from a file: dcm2niix / BIDS .json sidecar (SliceTiming + RepetitionTime), or plain text =====
+function loadFromText(name,text){
+  let obj=null;
+  if(/\.json$/i.test(name)||/^\s*\{/.test(text)){
+    try{obj=JSON.parse(text);}catch(e){setMsg(name+' is not valid JSON ('+e.message+').',true);return false;}
+  }
+  if(obj){
+    let st=obj.SliceTiming;
+    if(!Array.isArray(st)||!st.length){setMsg(name+' has no "SliceTiming" list. Was it converted from a 2D EPI with slice timing info?',true);return false;}
+    if(!st.every(v=>typeof v==='number'&&isFinite(v))){setMsg('"SliceTiming" in '+name+' contains non-numbers.',true);return false;}
+    const sed=obj.SliceEncodingDirection;
+    const rev=typeof sed==='string'&&/^[ijk]-$/.test(sed);
+    if(rev)st=st.slice().reverse();                       // BIDS: last entry is slice 0
+    const pl=planeFromIOP(obj.ImageOrientationPatientDICOM);
+    $('times').value=st.join(' ');
+    const tr=obj.RepetitionTime;
+    const trNote=(typeof tr==='number'&&tr>0)?(($('tr').value=String(tr)),'TR '+tr+' s'):'no RepetitionTime in file, kept TR '+$('tr').value+' s';
+    if(!load())return false;
+    let note='Loaded '+name+(trNote.startsWith('no ')?' ('+trNote+').':'.')+($('msg').textContent?' '+$('msg').textContent:'');
+    const mbf=obj.MultibandAccelerationFactor;
+    if(typeof mbf==='number'&&mbf>1&&mbf!==MB)note+=' Note: file says multiband '+mbf+', but the slice times show '+MB+'.';
+    if(rev)note+=' SliceEncodingDirection is "'+sed+'", so the list was reversed to put slice 0 first.';
+    if(pl&&pl!=='axial')note+=' Slices are '+pl+'.';
+    ORI.plane=pl||'axial';ORI.reversed=rev;refreshDirMenu();
+    const dt=guessDataType(obj);setDataType(dt&&dt.label);
+    let tail=null;
+    if(dt)tail=[' Looks like ',dt.label,' from fields: '+dt.why.join(', ')+'.'];
+    else note+=' Data type (fMRI or DWI) unclear from this file.';
+    setMsg(note,false);
+    if(tail){   // data type in the main text color so it stands out from the gray
+      const em=document.createElement('span');em.textContent=tail[1];em.style.cssText='color:var(--text-primary);font-weight:500;';
+      $('msg').append(tail[0],em,tail[2]);
+    }
+  }else{
+    $('times').value=text.trim();
+    if(!load())return false;
+    setDataType('');
+    setMsg('Loaded '+name+'.'+($('msg').textContent?' '+$('msg').textContent:''),false);
+  }
+  fmtSpeed();$('gradMax').textContent=TR+' s';
+  return true;
+}
+function readText(f){
+  return new Promise((res,rej)=>{
+    if(f.size>5e6){rej(new Error(f.name+' is too large to be a slice timing file'));return;}
+    const rd=new FileReader();rd.onload=()=>res(String(rd.result));rd.onerror=()=>rej(new Error('could not read '+f.name));rd.readAsText(f);
+  });
+}
+async function handleFiles(list){
+  const f=(list||[])[0];if(!f)return;
+  try{loadFromText(f.name,await readText(f));}catch(e){setMsg(e.message+'.',true);}
+  draw();
+}
+const ta=$('times');
+['dragenter','dragover'].forEach(ev=>ta.addEventListener(ev,e=>{e.preventDefault();ta.classList.add('dragover');}));
+['dragleave','dragend'].forEach(ev=>ta.addEventListener(ev,()=>ta.classList.remove('dragover')));
+ta.addEventListener('drop',e=>{e.preventDefault();e.stopPropagation();ta.classList.remove('dragover');handleFiles(e.dataTransfer.files);});
+// files dropped anywhere else on the page also load (instead of the browser opening them)
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer)handleFiles(e.dataTransfer.files);});
+$('pick').addEventListener('click',()=>$('file').click());
+$('file').addEventListener('change',e=>{handleFiles(e.target.files).then(()=>{e.target.value='';});});
+
+size();addEventListener('resize',()=>{size();draw();});
+load();refreshDirMenu();fmtSpeed();requestAnimationFrame(loop);
+</script>
+<script>
+// ===== "Last update" date in the "?" box =====
+// Offline / local file: shows the default text written in the HTML ("December 2026").
+// Hosted on GitHub Pages (https://<user>.github.io/...): asks the GitHub API for the date of
+// the most recent commit that changed this file, and shows it as "Month YYYY".
+// Nothing is fetched unless the page is actually being served from github.io.
+// If your repo name differs from what the URL implies, set GH_OWNER / GH_REPO / GH_PATH here.
+const GH_OWNER = '';   // e.g. 'storrisi'          (blank = take it from the URL)
+const GH_REPO  = '';   // e.g. 'storrisi.github.io' (blank = take it from the URL)
+const GH_PATH  = '';   // e.g. 'Slice_Timing_Visualizer.html' (blank = take it from the URL)
+(function updateLastUpdate(){
+  const host = location.hostname.toLowerCase();
+  if (!host.endsWith('.github.io') && !GH_OWNER) return;   // offline or elsewhere: keep default
+  const owner = GH_OWNER || host.replace(/\.github\.io$/, '');
+  const parts = location.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  const slash = location.pathname.endsWith('/') && parts.length ? '/' : '';
+  const repo = GH_REPO, path = GH_PATH;
+  // Try a project site first (first path segment is the repo), then the user site (repo "<owner>.github.io").
+  const candidates = repo ? [[repo, path || parts.join('/') + slash]]
+    : [[parts[0], parts.slice(1).join('/') + (parts.length > 1 ? slash : '')],
+       [owner + '.github.io', parts.join('/') + slash]].filter(c => c[0]);
+  const fileOf = p => (!p || p.endsWith('/')) ? (p || '') + 'index.html' : p;
+  (async () => {
+    for (const [r, p] of candidates) {
+      try {
+        const url = `https://api.github.com/repos/${owner}/${r}/commits?per_page=1&path=${encodeURIComponent(fileOf(path || p))}`;
+        const res = await fetch(url, {headers: {Accept: 'application/vnd.github+json'}});
+        if (!res.ok) continue;
+        const data = await res.json();
+        const d = data && data[0] && data[0].commit && data[0].commit.committer && data[0].commit.committer.date;
+        if (!d) continue;
+        document.getElementById('lastUpdate').textContent =
+          new Date(d).toLocaleDateString('en-US', {month: 'long', year: 'numeric'});
+        return;
+      } catch (e) { /* network error or rate limit: keep the default text */ }
+    }
+  })();
+})();
+</script>
+</body>
+</html>
