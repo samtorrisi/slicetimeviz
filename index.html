@@ -1365,7 +1365,7 @@ let T=[],TR=2,NS=0,uniq=[],sliceSlot=[],MB=1,NG=1,PAT='',sim=0,playing=true,last
 const SLOT_TOL=0.001;   // slice times within 1 ms of each other count as the same time slot (absorbs rounding in DICOM/JSON times)
 
 // Summary numbers shown in the lower right of the page, the GIF and the 2D graph
-function statsLines(){return ['TR = '+TR+' s',NS+' slices',uniq.length+' time slots',MB>1?'Multiband '+MB:'Single band','Pattern: '+PAT];}
+function statsLines(){return ['TR: '+TR+' s','Slices: '+NS,'Time slots: '+uniq.length,'Multiband: '+MB,'Pattern: '+PAT];}
 function showStats(){$('stats').innerHTML=statsLines().join('<br>');}
 function setMsg(t,err){$('msg').textContent=t;$('msg').style.color=err?'var(--text-danger)':'var(--text-secondary)';}
 
