@@ -45,7 +45,7 @@ textarea{color:var(--text-primary);background:var(--surface);border:0.5px solid 
 <h1 style="font-size:22px;font-weight:500;margin:0;"><span id="title">Slice Timing Visualizer</span><span id="dtype" style="color:var(--text-secondary);font-weight:400;"></span></h1>
 <div class="about">
 <button type="button" aria-label="About this tool" aria-describedby="aboutTip">?</button>
-<div id="aboutTip" role="tooltip">By Salvatore (Sam) Torrisi<br>and, let's be honest, Claude.<br>salvatore.torrisi@ucsf.edu<br>Last update: <span id="lastUpdate">December 2026</span><br><br>Slice pattern detection<br>ported from AFNI</div>
+<div id="aboutTip" role="tooltip">By Salvatore (Sam) Torrisi<br>and, let's be honest, Claude.<br>salvatore.torrisi@ucsf.edu<br>Last update: <span id="lastUpdate">December 2026</span> · ver. <span id="appVersion"></span><br><br>Slice pattern detection<br>ported from AFNI</div>
 </div>
 </div>
 <div style="margin:0 0 12px;width:650px;max-width:100%;">
@@ -66,7 +66,8 @@ textarea{color:var(--text-primary);background:var(--surface);border:0.5px solid 
 </div>
 </div>
 
-<div style="margin:0 0 12px;"><label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;"><input type="checkbox" id="trail"> Color by time since last acquired (i.e. spin history)</label>
+<div style="margin:0 0 12px;padding:5px 0;display:flex;flex-wrap:wrap;align-items:center;gap:14px;"><label style="font-size:15px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;"><input type="checkbox" id="trail"> Color by time since last acquired (i.e. spin history)</label>
+<label style="font-size:15px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;" title="Freeze after one TR. The exported GIF then plays once and does not loop."><input type="checkbox" id="oneTR"> Stop after one TR</label>
 </div>
 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 12px;">
 <button id="play" style="min-width:90px;">❚❚ Pause</button>
@@ -94,7 +95,7 @@ textarea{color:var(--text-primary);background:var(--surface);border:0.5px solid 
 <span style="display:flex;align-items:center;gap:6px;"><span style="width:14px;height:10px;border-radius:2px;background:#ffffff;border:1px solid #888;box-sizing:border-box;"></span>Being acquired now</span>
 <div>
 <div style="margin:2px 0 3px;">Time since last acquired</div>
-<div id="gradBar" style="height:10px;border-radius:2px;"></div>
+<div id="gradBar" style="height:10px;border-radius:2px;box-sizing:border-box;border:1px solid var(--border-strong);"></div>
 <div style="display:flex;justify-content:space-between;margin-top:2px;font-variant-numeric:tabular-nums;"><span>0 s</span><span id="gradMax">2 s</span></div>
 </div>
 </div>
@@ -1348,8 +1349,11 @@ const CLASSIC_LIGHT={bg:'#ffffff',fov:'#111111',box:'#444441',line:'#262626',act
 const CLASSIC_DARK={bg:null,fov:'#0a0a0a',box:'#9c9c9c',line:'#262626',act:'#ffffff',done:'#185FA5',ink:'#b4b4b4',sep:'#8a8a8a',txt:'#efefef'};
 function theme(recency,isDark){return recency?(isDark?DARK:LIGHT):(isDark?CLASSIC_DARK:CLASSIC_LIGHT);}
 const TH=dark?DARK:LIGHT;
-// Recency colormap (viridis): 0 = just acquired (yellow) ... 1 = a full TR ago (dark purple)
-const CMAP=[[0.00,[253,231,37]],[0.25,[94,201,98]],[0.50,[33,145,140]],[0.75,[59,82,139]],[1.00,[68,1,84]]];
+// Recency colormap, viridis-like: 0 = just acquired (yellow) ... 1 = a full TR ago (soft blue-violet).
+// Brightness steps down evenly along the scale, so 'older' reads as a continuous fade. Unlike viridis, the old end stops at a lightness
+// (OKLCH L 0.53) that keeps at least 3:1 contrast against the dark field of view and the dark-mode page, so it never disappears into them.
+// The yellow end is faint on a white page, so the legend bar is outlined (page and GIF).
+const CMAP=[[0.0,[255,232,21]],[0.125,[183,229,65]],[0.25,[107,218,120]],[0.375,[39,200,159]],[0.5,[38,176,180]],[0.625,[65,155,191]],[0.75,[76,135,194]],[0.875,[86,114,196]],[1.0,[100,93,185]]];
 function recencyColor(f){
   f=Math.min(1,Math.max(0,f));
   for(let i=1;i<CMAP.length;i++){
@@ -1420,12 +1424,18 @@ function curSlot(tin){let k=0;for(let i=0;i<uniq.length;i++)if(uniq[i]<=tin+1e-9
 // recency = true: color every slice by time since last acquired (tnow = time within TR;
 //   firstVol = true while no slice has been acquired before this TR)
 // recency = false: classic view, filling in the slices acquired so far this TR
-function drawScene(c,W,H,cur,recency,th,tnow,firstVol){
+// colour of the active slice(s) while they fade from white (u = 0) into the colour they keep once the TR is over (u = 1):
+// blue in the classic view, the 0 s end of the colour scale (just acquired) in the spin-history view
+function fadeColor(u,recency){
+  const to=recency?CMAP[0][1]:[1,3,5].map(i=>parseInt(CLASSIC_LIGHT.done.substr(i,2),16));
+  return 'rgb('+[0,1,2].map(j=>Math.round(255+(to[j]-255)*u)).join(',')+')';
+}
+function drawScene(c,W,H,cur,recency,th,tnow,firstVol,actCol){
   const side=Math.min(W-70,H-24),x0=62,y0=(H-side)/2,h=side/NS;
   if(th.fov){c.fillStyle=th.fov;c.fillRect(x0,y0,side,side);}
   for(let i=0;i<NS;i++){
     const y=y0+side-(i+1)*h,s=sliceSlot[i];
-    if(s===cur){c.fillStyle=th.act;c.fillRect(x0,y,side,h);continue;}
+    if(s===cur){c.fillStyle=actCol||th.act;c.fillRect(x0,y,side,h);continue;}
     if(!recency){if(s<cur){c.fillStyle=th.done;c.fillRect(x0,y,side,h);}continue;}
     let age=tnow-T[i];                 // time since this slice was last acquired
     if(age<0){if(firstVol)continue;age+=TR;}   // acquired in the previous TR (none yet during volume 1)
@@ -1457,29 +1467,52 @@ function draw(){
   if(!NS)return;
   const r=cv.getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);
   const tin=sim%TR,cur=curSlot(tin);
-  drawScene(ctx,r.width,r.height,cur,$('trail').checked,theme($('trail').checked,dark),tin,sim<TR-1e-9);
+  // frozen by 'Stop after one TR': the active slices fade from white into their final colour
+  // (blue = acquired this TR in the classic view; the age-0 end of the colour scale in the spin-history view)
+  let actCol=null;
+  if(frozenAt!==null&&!playing){
+    actCol=fadeColor(Math.min(1,(performance.now()-frozenAt)/FADE_MS),$('trail').checked);
+  }
+  drawScene(ctx,r.width,r.height,cur,$('trail').checked,theme($('trail').checked,dark),tin,sim<TR-1e-9,actCol);
+  // after 'Stop after one TR' nothing is being acquired any more, so the slice numbers fade out as the colours fade in
+  $('act').style.opacity=(frozenAt!==null&&!playing)?Math.max(0,1-(performance.now()-frozenAt)/FADE_MS):1;
   $('clk').textContent=tin.toFixed(3)+' s';
   $('slot').textContent=(cur+1)+' of '+uniq.length;
   $('act').textContent=activeList(cur);
   $('vol').textContent=Math.floor(sim/TR+1e-9)+1;
 }
-function loop(ts){if(last!==null&&playing)sim+=(ts-last)/1000*speed();last=ts;draw();requestAnimationFrame(loop);}
+let frozenAt=null;const FADE_MS=400;   // when the one-TR freeze happened (performance.now()), and how long the white-to-colour fade takes
+function loop(ts){
+  if(last!==null&&playing)sim+=(ts-last)/1000*speed();
+  if(playing&&$('oneTR').checked&&sim>=TR-1e-9){sim=uniq[uniq.length-1];setPlay(false);frozenAt=performance.now();}   // 'Stop after one TR': freeze on the last time slot of the TR
+  last=ts;draw();requestAnimationFrame(loop);
+}
 
 const pb=$('play');
-function setPlay(p){playing=p;pb.innerHTML=p?'❚❚ Pause':'▶ Play';}
-pb.addEventListener('click',()=>setPlay(!playing));
+function setPlay(p){playing=p;if(p)frozenAt=null;pb.innerHTML=p?'❚❚ Pause':'▶ Play';}
+pb.addEventListener('click',()=>{
+  // with 'Stop after one TR' checked, Play after a freeze (or past the first TR) runs one TR again from the start
+  if(!playing&&$('oneTR').checked&&(frozenAt!==null||sim>=TR-1e-9))sim=0;
+  setPlay(!playing);
+});
 $('step').addEventListener('click',()=>{
-  setPlay(false);
+  setPlay(false);frozenAt=null;
   const base=Math.floor(sim/TR+1e-9)*TR,cur=curSlot(sim-base);
   sim=cur+1<uniq.length?base+uniq[cur+1]+1e-6:base+TR+uniq[0]+1e-6;
 });
-$('reset').addEventListener('click',()=>{sim=0;});
+$('reset').addEventListener('click',()=>{sim=0;frozenAt=null;});
+// Stop after one TR: checking it restarts from the beginning, plays one full TR, then freezes on its last time slot;
+// unchecking it while frozen lets the animation carry on looping
+$('oneTR').addEventListener('change',()=>{
+  if($('oneTR').checked){sim=0;frozenAt=null;setPlay(true);}
+  else if(frozenAt!==null)setPlay(true);
+});
 function syncLegend(){const r=$('trail').checked;$('legendRecency').style.display=r?'flex':'none';$('legendClassic').style.display=r?'none':'flex';}
 $('doneSwatch').style.background=(dark?CLASSIC_DARK:CLASSIC_LIGHT).done;
 syncLegend();
 $('trail').addEventListener('change',()=>{syncLegend();draw();});
 $('spd').addEventListener('input',fmtSpeed);
-$('apply').addEventListener('click',()=>{if(load()){setDataType('');ORI.plane='axial';ORI.reversed=false;refreshDirMenu();fmtSpeed();$('gradMax').textContent=TR+' s';draw();}});
+$('apply').addEventListener('click',()=>{if(load()){frozenAt=null;setDataType('');ORI.plane='axial';ORI.reversed=false;refreshDirMenu();fmtSpeed();$('gradMax').textContent=TR+' s';draw();}});
 $('times').addEventListener('input',()=>setMsg('Press Apply list to use the edited times.',false));
 
 // GIF export (gifenc library, embedded in this file)
@@ -1492,23 +1525,30 @@ $('gif').addEventListener('click',async()=>{
     const {GIFEncoder,quantize,applyPalette}=await loadGifLib();
     const W=660,H=460,TOP=34,FH=H+TOP,oc=document.createElement('canvas');oc.width=W;oc.height=FH;  // H = height of the graph area; TOP = title band
     const c=oc.getContext('2d',{willReadFrequently:true});
-    const enc=GIFEncoder(),sp=speed(),trail=$('trail').checked;
-    for(let k=0;k<uniq.length;k++){
+    const enc=GIFEncoder(),sp=speed(),trail=$('trail').checked,one=$('oneTR').checked;
+    // one frame per time slot; with 'Stop after one TR' also a few quick frames fading the last slot's slices from white
+    // into their final colour, and the GIF is written without a loop extension so that it plays once and stays on the last frame
+    const FADE_FRAMES=4,frames=uniq.map((_,k)=>({k,u:null}));
+    if(one)for(let j=1;j<=FADE_FRAMES;j++)frames.push({k:uniq.length-1,u:j/FADE_FRAMES});
+    for(const fr of frames){
+      const k=fr.k;
       c.fillStyle=LIGHT.bg;c.fillRect(0,0,W,FH);
       // title band
       c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle=LIGHT.txt;c.font='bold 22px sans-serif';
-      drawTitle(c,16,34);
+      drawTitle(c,16,34);drawVersion(c,W-12,34);
       c.save();c.translate(0,TOP);
-      const right=drawScene(c,470,H,k,trail,theme(trail,false),uniq[k],false),ix=right+24;
+      const right=drawScene(c,470,H,k,trail,theme(trail,false),uniq[k],false,fr.u===null?null:fadeColor(fr.u,trail)),ix=right+24;
       const rows=[['Time within '+TR+'s TR',uniq[k].toFixed(3)+' s'],['Time slot',(k+1)+' of '+uniq.length],['Slices being acquired',activeList(k)]];
       let y=40;c.textAlign='left';c.textBaseline='alphabetic';
-      rows.forEach(([l,v])=>{
+      rows.forEach(([l,v],ri)=>{
         c.fillStyle='#666666';c.font='13px sans-serif';c.fillText(l,ix,y);
         c.fillStyle=LIGHT.txt;c.font='bold 20px sans-serif';
         // wrap long values (e.g. many simultaneous slices) to the width of the info column
         const maxW=W-12-ix,parts=String(v).split(' '),lines=[];let cur='';
         parts.forEach(w=>{const t=cur?cur+' '+w:w;if(c.measureText(t).width>maxW&&cur){lines.push(cur);cur=w;}else cur=t;});lines.push(cur);
+        c.globalAlpha=(fr.u!==null&&ri===2)?1-fr.u:1;   // 'Slices being acquired' numbers fade out during the final fade frames
         lines.forEach((t,j)=>c.fillText(t,ix,y+26+j*24));
+        c.globalAlpha=1;
         y+=72+(lines.length-1)*24;
       });
       y+=6;
@@ -1519,7 +1559,7 @@ $('gif').addEventListener('click',async()=>{
         c.fillText('Time since last acquired',ix,y);y+=6;
         const gw=150,g=c.createLinearGradient(ix,0,ix+gw,0);
         CMAP.forEach(([f,col])=>g.addColorStop(f,'rgb('+col.join(',')+')'));
-        c.fillStyle=g;c.fillRect(ix,y,gw,10);y+=24;
+        c.fillStyle=g;c.fillRect(ix,y,gw,10);c.strokeStyle='#888888';c.lineWidth=1;c.strokeRect(ix+0.5,y+0.5,gw-1,9);y+=24;
         c.fillStyle='#666666';c.font='12px sans-serif';c.fillText('0 s',ix,y-2);
         c.textAlign='right';c.fillText(TR+' s',ix+gw,y-2);c.textAlign='left';y+=20;
       }else{
@@ -1540,9 +1580,10 @@ $('gif').addEventListener('click',async()=>{
       c.textAlign='left';
       c.restore();
       const next=k+1<uniq.length?uniq[k+1]:TR+uniq[0];
-      const delay=Math.max(20,Math.round((next-uniq[k])/sp*1000));
+      let delay=Math.max(20,Math.round((next-uniq[k])/sp*1000));
+      if(fr.u!==null)delay=fr.u<1?Math.round(FADE_MS/FADE_FRAMES):3000;   // quick fade steps, then the final colour is held for 3 s
       const d=c.getImageData(0,0,W,FH).data,pal=quantize(d,256),idx=applyPalette(d,pal);
-      enc.writeFrame(idx,W,FH,{palette:pal,delay});
+      enc.writeFrame(idx,W,FH,{palette:pal,delay,repeat:one?-1:0});   // repeat -1 = no loop extension: plays once
     }
     enc.finish();
     const url=URL.createObjectURL(new Blob([enc.bytes()],{type:'image/gif'}));
@@ -1580,7 +1621,7 @@ function render2DGraph(){
   c.fillStyle='#ffffff';c.fillRect(0,0,W,H);
   // title
   c.textBaseline='alphabetic';c.textAlign='left';c.fillStyle='#1a1a1a';c.font='bold 22px sans-serif';
-  drawTitle(c,16,34);
+  drawTitle(c,16,34);drawVersion(c,W-20,34);
   // legend: one entry per multiband group
   const per=NS/NG,groups=[];
   for(let g=0;g<NG;g++)groups.push({name:'Slices '+(g*per)+'–'+((g+1)*per-1),
@@ -1649,6 +1690,8 @@ function guessDataType(o){
   return t?{label:t==='dwi'?'DWI':'fMRI',why:why[t]}:null;
 }
 function setDataType(label){DTYPE=label||'';$('dtype').textContent=DTYPE?' · '+DTYPE:'';}
+// small gray 'ver. X' at the right end of the title line, used in the GIF and the 2D graph (APP_VERSION is set near the bottom of this file)
+function drawVersion(c,x,y){c.save();c.textAlign='right';c.textBaseline='alphabetic';c.fillStyle='#888888';c.font='12px sans-serif';c.fillText('ver. '+APP_VERSION,x,y);c.restore();}
 function drawTitle(c,x,y){
   c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle='#1a1a1a';c.font='bold 22px sans-serif';
   const t=$('title').textContent;c.fillText(t,x,y);
@@ -1746,6 +1789,11 @@ size();addEventListener('resize',()=>{size();draw();});
 load();refreshDirMenu();fmtSpeed();requestAnimationFrame(loop);
 </script>
 <script>
+// ===== Version number shown in the "?" box =====
+// Change this by hand each time a new version is pushed (e.g. '1.1' -> '1.2').
+const APP_VERSION = '1.1';
+document.getElementById('appVersion').textContent = APP_VERSION;
+
 // ===== "Last update" date in the "?" box =====
 // Offline / local file: shows the default text written in the HTML ("December 2026").
 // Hosted on GitHub Pages (https://<user>.github.io/...): asks the GitHub API for the date of
@@ -1784,5 +1832,8 @@ const GH_PATH  = '';   // e.g. 'Slice_Timing_Visualizer.html' (blank = take it f
   })();
 })();
 </script>
+<!-- GoatCounter: privacy-friendly visit counter (no cookies, no IP addresses stored). It loads only when online and counts nothing you enter.
+     slicetimeviz is the GoatCounter site code; change it here if you used a different one. -->
+<script data-goatcounter="https://slicetimeviz.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>
