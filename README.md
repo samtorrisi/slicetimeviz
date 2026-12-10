@@ -1,6 +1,6 @@
 # Slice Timing Visualizer
 
-See how a 2D fMRI or DWI volume is acquired, slice by slice. The visualization tool also reports the multiband (aka simultaneous multislice) factor, as well as the [AFNI](https://github.com/afni/afni) slice pattern which the slice times correspond to, such as `alt+z`, `seq+z` or, e.g., `alt+z_13`.
+See how a 2D fMRI or DWI volume is acquired, slice by slice. The visualization tool also reports the multiband (aka simultaneous multislice) factor, as well as the [AFNI](https://github.com/afni/afni) slice pattern which the slice times correspond to, such as `alt+z`, `seq+z` or, e.g., `alt+z_13`. See [3dTshift help](https://afni.nimh.nih.gov/pub/dist/doc/program_help/3dTshift.html) for explanations.
 
 [Try it in your browser →](https://samtorrisi.github.io/slicetimeviz/)
 
@@ -36,4 +36,5 @@ To compare with AFNI outputs, assuming slice timings are in a dataset's header (
 
 ## Author
 
-Dr. Salvatore (Sam) Torrisi, with Claude Sonnet 5.5.
+Dr. Salvatore (Sam) Torrisi, with Claude Sonnet 5.5. 
+Special thanks to An (Joseph) Vu, Paul Taylor and Rick Reynolds for helpful feedback.

@@ -45,7 +45,7 @@ textarea{color:var(--text-primary);background:var(--surface);border:0.5px solid 
 <h1 style="font-size:22px;font-weight:500;margin:0;"><span id="title">Slice Timing Visualizer</span><span id="dtype" style="color:var(--text-secondary);font-weight:400;"></span></h1>
 <div class="about">
 <button type="button" aria-label="About this tool" aria-describedby="aboutTip">?</button>
-<div id="aboutTip" role="tooltip">By Salvatore (Sam) Torrisi<br>and, let's be honest, Claude.<br>salvatore.torrisi@ucsf.edu<br>Last update: <span id="lastUpdate">December 2026</span> · ver. <span id="appVersion"></span><br><br>Slice pattern detection<br>ported from AFNI</div>
+<div id="aboutTip" role="tooltip">By Salvatore (Sam) Torrisi<br>and, let's be honest, Claude.<br>salvatore.torrisi@ucsf.edu<br>Updated: <span id="lastUpdate">12/2026</span> · ver. <span id="appVersion"></span><br><br>Slice pattern detection<br>ported from AFNI</div>
 </div>
 </div>
 <div style="margin:0 0 12px;width:650px;max-width:100%;">
@@ -71,7 +71,8 @@ textarea{color:var(--text-primary);background:var(--surface);border:0.5px solid 
 </div>
 <div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 12px;">
 <button id="play" style="min-width:90px;">❚❚ Pause</button>
-<button id="step">▶❚ Step</button>
+<button id="step">▷ Step</button>
+<button id="stepBack" title="Step back one time slot">◁ Back</button>
 <button id="reset">↺ Reset</button>
 <button id="gif">⤓ Export GIF</button>
 <button id="graph2d">⤓ Export 2D graph</button>
@@ -1500,6 +1501,12 @@ $('step').addEventListener('click',()=>{
   const base=Math.floor(sim/TR+1e-9)*TR,cur=curSlot(sim-base);
   sim=cur+1<uniq.length?base+uniq[cur+1]+1e-6:base+TR+uniq[0]+1e-6;
 });
+$('stepBack').addEventListener('click',()=>{
+  // previous time slot; from the first slot go to the last slot of the previous TR (or of this TR when already in the first one)
+  setPlay(false);frozenAt=null;
+  const base=Math.floor(sim/TR+1e-9)*TR,cur=curSlot(sim-base),last=uniq.length-1;
+  sim=cur>0?base+uniq[cur-1]+1e-6:(base>=TR-1e-9?base-TR:base)+uniq[last]+1e-6;
+});
 $('reset').addEventListener('click',()=>{sim=0;frozenAt=null;});
 // Stop after one TR: checking it restarts from the beginning, plays one full TR, then freezes on its last time slot;
 // unchecking it while frozen lets the animation carry on looping
@@ -1535,7 +1542,7 @@ $('gif').addEventListener('click',async()=>{
       c.fillStyle=LIGHT.bg;c.fillRect(0,0,W,FH);
       // title band
       c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle=LIGHT.txt;c.font='bold 22px sans-serif';
-      drawTitle(c,16,34);drawVersion(c,W-12,34);
+      drawTitle(c,16,34);drawVersion(c,16,FH-10);
       c.save();c.translate(0,TOP);
       const right=drawScene(c,470,H,k,trail,theme(trail,false),uniq[k],false,fr.u===null?null:fadeColor(fr.u,trail)),ix=right+24;
       const rows=[['Time within '+TR+'s TR',uniq[k].toFixed(3)+' s'],['Time slot',(k+1)+' of '+uniq.length],['Slices being acquired',activeList(k)]];
@@ -1621,7 +1628,7 @@ function render2DGraph(){
   c.fillStyle='#ffffff';c.fillRect(0,0,W,H);
   // title
   c.textBaseline='alphabetic';c.textAlign='left';c.fillStyle='#1a1a1a';c.font='bold 22px sans-serif';
-  drawTitle(c,16,34);drawVersion(c,W-20,34);
+  drawTitle(c,16,34);drawVersion(c,16,H-10);
   // legend: one entry per multiband group
   const per=NS/NG,groups=[];
   for(let g=0;g<NG;g++)groups.push({name:'Slices '+(g*per)+'–'+((g+1)*per-1),
@@ -1648,6 +1655,10 @@ function render2DGraph(){
   c.fillStyle='#555555';c.font='14px sans-serif';c.textBaseline='alphabetic';
   c.textAlign='center';c.fillText(axisLabel(),L+pw/2,PB+46);
   c.save();c.translate(22,PT+ph/2);c.rotate(-Math.PI/2);c.textAlign='center';c.fillText('Acquisition time (s)',0,0);c.restore();
+  // line joining spatially adjacent slices (i to i+1), drawn under the markers; a separate line per multiband group so it never jumps between groups
+  c.save();c.lineWidth=1.25;c.strokeStyle='#b4b4b4';c.lineJoin='round';
+  for(let g=0;g<NG;g++){c.beginPath();for(let i=g*per;i<(g+1)*per;i++){i===g*per?c.moveTo(X(i),Y(T[i])):c.lineTo(X(i),Y(T[i]));}c.stroke();}
+  c.restore();
   // points
   for(let i=0;i<NS;i++){const g=groups[Math.min(NG-1,Math.floor(i/per))];drawMarker(c,X(i),Y(T[i]),g.shape,g.col,4);}
   // summary numbers: stacked, right-aligned in the lower right
@@ -1690,8 +1701,8 @@ function guessDataType(o){
   return t?{label:t==='dwi'?'DWI':'fMRI',why:why[t]}:null;
 }
 function setDataType(label){DTYPE=label||'';$('dtype').textContent=DTYPE?' · '+DTYPE:'';}
-// small gray 'ver. X' at the right end of the title line, used in the GIF and the 2D graph (APP_VERSION is set near the bottom of this file)
-function drawVersion(c,x,y){c.save();c.textAlign='right';c.textBaseline='alphabetic';c.fillStyle='#888888';c.font='12px sans-serif';c.fillText('ver. '+APP_VERSION,x,y);c.restore();}
+// small gray 'ver. X' at the bottom left, used in the GIF and the 2D graph (APP_VERSION is set near the bottom of this file)
+function drawVersion(c,x,y){c.save();c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle='#888888';c.font='11px sans-serif';c.fillText('ver. '+APP_VERSION,x,y);c.restore();}
 function drawTitle(c,x,y){
   c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle='#1a1a1a';c.font='bold 22px sans-serif';
   const t=$('title').textContent;c.fillText(t,x,y);
@@ -1791,13 +1802,13 @@ load();refreshDirMenu();fmtSpeed();requestAnimationFrame(loop);
 <script>
 // ===== Version number shown in the "?" box =====
 // Change this by hand each time a new version is pushed (e.g. '1.1' -> '1.2').
-const APP_VERSION = '1.1';
+const APP_VERSION = '1.2';
 document.getElementById('appVersion').textContent = APP_VERSION;
 
 // ===== "Last update" date in the "?" box =====
-// Offline / local file: shows the default text written in the HTML ("December 2026").
+// Offline / local file: shows the default text written in the HTML ("12/2026").
 // Hosted on GitHub Pages (https://<user>.github.io/...): asks the GitHub API for the date of
-// the most recent commit that changed this file, and shows it as "Month YYYY".
+// the most recent commit that changed this file, and shows it as "M/YYYY".
 // Nothing is fetched unless the page is actually being served from github.io.
 // If your repo name differs from what the URL implies, set GH_OWNER / GH_REPO / GH_PATH here.
 const GH_OWNER = '';   // e.g. 'storrisi'          (blank = take it from the URL)
@@ -1825,7 +1836,7 @@ const GH_PATH  = '';   // e.g. 'Slice_Timing_Visualizer.html' (blank = take it f
         const d = data && data[0] && data[0].commit && data[0].commit.committer && data[0].commit.committer.date;
         if (!d) continue;
         document.getElementById('lastUpdate').textContent =
-          new Date(d).toLocaleDateString('en-US', {month: 'long', year: 'numeric'});
+          new Date(d).toLocaleDateString('en-US', {month: 'numeric', year: 'numeric'});
         return;
       } catch (e) { /* network error or rate limit: keep the default text */ }
     }
